@@ -508,6 +508,11 @@ select option { background: var(--surface); }
 .date-pick-btn svg { width: 14px; height: 14px; stroke: var(--text-faint); fill: none; stroke-width: 2; display: block; transition: stroke 0.15s var(--ease); }
 .date-pick-btn:hover svg { stroke: var(--accent); }
 .date-picker-hidden { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); width: 24px; height: 24px; opacity: 0; pointer-events: none; }
+.history-row { display:flex; align-items:center; flex-wrap:wrap; gap:8px 14px; padding:8px 1.25rem; border-bottom:1px solid var(--border); font-size:13px; }
+.history-row > span:first-child { flex:1; min-width:150px; }
+.history-row .car-edit-field { display:flex; flex-direction:column; gap:3px; }
+.history-row .car-edit-field label { margin:0; font-size:10px; }
+.history-row .row-actions { margin:0; }
 
 .form-actions { margin-top: 12px; display: flex; gap: 8px; }
 
@@ -4581,6 +4586,21 @@ function statusBadge(s) {
   return { unpaid:'<span class="badge badge-unpaid">Unpaid</span>', check:'<span class="badge badge-check">Check coming</span>', paid:'<span class="badge badge-paid">Paid</span>' }[s] || '';
 }
 
+// A client can be removed (or renamed) while events under their old name still exist. Those events
+// must stay visible and workable, so the lists show a group for every such name.
+function formerClientNames(jobId) {
+  const known = new Set(clients.filter(c => jobOf(c) === jobId).map(c => c.name));
+  return [...new Set(lawnEvents
+    .filter(j => jobOf(j) === jobId && j.status !== 'paid' && j.client && !known.has(j.client))
+    .map(j => j.client))].sort((a, b) => a.localeCompare(b));
+}
+// Stable, HTML-safe id for a group that has no client record.
+function formerPanelId(name) {
+  let h = 5381;
+  for (let i = 0; i < name.length; i++) h = ((h * 33) ^ name.charCodeAt(i)) >>> 0;
+  return 'former-' + h.toString(36);
+}
+
 function refreshClientDropdown() {
   const sel = document.getElementById('le-client');
   if (!sel) return;
@@ -4594,9 +4614,11 @@ function renderClients() {
   if (!currentJobId) return;
   if (jobHasNoClients(currentJobId)) { renderOpenEventsFlat(wrap); refreshClientDropdown(); updateBulkBar(); return; }
   const jobClients = clients.filter(c => jobOf(c) === currentJobId);
-  if (!jobClients.length) { wrap.innerHTML = '<div class="empty-state">No clients yet.</div>'; refreshClientDropdown(); return; }
+  const formerNames = formerClientNames(currentJobId);
+  if (!jobClients.length && !formerNames.length) { wrap.innerHTML = '<div class="empty-state">No clients yet.</div>'; refreshClientDropdown(); return; }
+  const groups = [...jobClients, ...formerNames.map(name => ({ id: formerPanelId(name), name, former: true }))];
 
-  wrap.innerHTML = jobClients.map(c => {
+  wrap.innerHTML = groups.map(c => {
     const clientJobs = lawnEvents.filter(j => j.client === c.name && jobOf(j) === currentJobId && j.status !== 'paid')
       .sort((a,b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id));
     const jobCount = clientJobs.length;
@@ -4610,7 +4632,7 @@ function renderClients() {
         <td class="mono amount-pos">$${money(eventAmount(j))}</td>
         <td>${statusBadge(j.status)}</td>
         <td><div class="row-actions">
-          <button class="act-btn repeat" onclick="quickRepeatEvent('${j.id}')" title="Add another event for today, same client &amp; amount">↻ repeat</button>
+          ${c.former ? '' : `<button class="act-btn repeat" onclick="quickRepeatEvent('${j.id}')" title="Add another event for today, same client &amp; amount">↻ repeat</button>`}
           <button class="act-btn edit" onclick="editEvent('${j.id}')">edit</button>
           <button class="act-btn success" onclick="markPaid('${j.id}')">mark paid</button>
         </div></td>
@@ -4625,13 +4647,14 @@ function renderClients() {
             ${jobCount} event${jobCount>1?'s':''} · $${money(owed)} owed ▾
           </button>` : '<span style="font-size:11px;color:var(--text-muted)">no open events</span>'}
           <div style="flex:1"></div>
+          ${c.former ? `<div style="color:var(--text-muted);font-size:12px">no longer in your client list</div>` : `
           <div style="color:var(--text-muted);font-size:12px">${c.note||''}</div>
           <div style="font-family:\'JetBrains Mono\',monospace;font-size:12px;color:var(--text-muted)">$${c.rate}/event</div>
           <div class="row-actions" style="margin:0">
             <button class="act-btn repeat" onclick="quickAddEventForClient('${c.id}')" title="Log today's visit for ${c.name} at $${c.rate}">↻ today</button>
             <button class="act-btn edit" onclick="editClient('${c.id}')">edit</button>
             <button class="act-btn danger" onclick="deleteClient('${c.id}')">remove</button>
-          </div>
+          </div>`}
         </div>
         ${jobCount > 0 ? `
         <div class="client-events-panel" id="events-panel-${c.id}">
@@ -4725,7 +4748,8 @@ function saveClient(id) {
 
 function reopenPanel(clientName) {
   const c = clients.find(c => c.name === clientName);
-  if (c) { const p = document.getElementById('events-panel-'+c.id); if (p) p.classList.add('open'); }
+  const p = document.getElementById('events-panel-' + (c ? c.id : formerPanelId(clientName || '')));
+  if (p) p.classList.add('open');
 }
 
 let omFilterText = '', omFilterFrom = '', omFilterTo = '';
@@ -5270,11 +5294,34 @@ function addClient() {
 }
 
 function deleteClient(id) {
-  const c=clients.find(c=>c.id===id);
-  if (!confirm(`Remove ${c.name}?`)) return;
-  clients=clients.filter(c=>c.id!==id);
+  const c = clients.find(c => c.id === id);
+  if (!c) return;
+  const jobId = jobOf(c);
+  const theirEvents = lawnEvents.filter(j => j.client === c.name && jobOf(j) === jobId);
+  const open = theirEvents.filter(j => j.status !== 'paid').length;
+  const theirRules = recurringRules.filter(r => r.kind === 'lawn' && r.client === c.name && (r.job || 'lawn_mowing') === jobId && r.active);
+  let note = '\n\nTheir past events stay exactly as they are' + (open ? ` (${open} still open — you can keep working with ${open > 1 ? 'them' : 'it'})` : '');
+  note += theirRules.length ? `, and ${theirRules.length > 1 ? 'their recurring entries' : 'their recurring entry'} will be paused.` : '.';
+  if (!confirm(`Remove ${c.name}?${note}`)) return;
+  // Older events that follow the client's current rate get that rate saved on them, so removing the client can't change an amount.
+  lawnEvents = lawnEvents.map(j => {
+    if (j.client === c.name && jobOf(j) === jobId && j.amount === undefined) {
+      pendingEventWrites.add(j.id);
+      return { ...j, amount: c.rate };
+    }
+    return j;
+  });
+  // A removed client has no rate to follow, so stop their recurring entries (they can be resumed from the recurring list).
+  recurringRules = recurringRules.map(r => {
+    if (r.kind === 'lawn' && r.client === c.name && (r.job || 'lawn_mowing') === jobId && r.active) {
+      pendingRecurringWrites.add(r.id);
+      return { ...r, active: false };
+    }
+    return r;
+  });
+  clients = clients.filter(x => x.id !== id);
   pendingClientDeletes.add(id);
-  logHistory('delete',`Removed client — ${c.name}`, { job: currentJobId });
+  logHistory('delete', `Removed client — ${c.name}`, { job: currentJobId });
   save(); render(); toast('Client removed');
 }
 
@@ -6663,7 +6710,8 @@ function editEvent(id) {
   const j = lawnEvents.find(j=>j.id===id);
   const row = document.getElementById('erow-'+id);
   row.classList.add('edit-row');
-  const clientOpts = clients.map(c=>`<option value="${c.name}"${c.name===j.client?' selected':''}>${c.name}</option>`).join('');
+  const clientOpts = clients.map(c=>`<option value="${c.name}"${c.name===j.client?' selected':''}>${c.name}</option>`).join('')
+    + (clients.some(c => c.name === j.client) ? '' : `<option value="${j.client}" selected>${j.client} (not in client list)</option>`);
   row.innerHTML = `
     <td></td>
     <td><div class="date-field">
@@ -6705,8 +6753,7 @@ function saveEvent(id) {
   logHistory('add', `Edited event — ${old.client} ${fmt(old.date)} → ${client} ${fmt(date)}${title ? ` "${title}"` : ''}, $${money(amount)}, ${status}`, { job: currentJobId });
   save();
   render();
-  const c = clients.find(c => c.name === client) || clients.find(c => c.name === old.client);
-  if (c) { const p = document.getElementById('events-panel-'+c.id); if (p) p.classList.add('open'); }
+  reopenPanel(client);
   toast('Event updated ✓');
 }
 
@@ -6722,7 +6769,7 @@ function editOther(id) {
       <input type="date" id="eo-date-${id}-picker" class="date-picker-hidden" onchange="applyDatePicker('eo-date-${id}')" tabindex="-1" />
     </div></td>
     <td><input id="eo-desc-${id}" value="${e.desc}" /></td>
-    <td><input id="eo-amount-${id}" type="number" value="${e.amount}" min="0" step="0.01" style="width:90px" /></td>
+    <td><input id="eo-amount-${id}" type="number" value="${e.amount}" min="0" step="0.01" style="width:90px"${(e.job === 'car' && e.category === 'gas') ? ' disabled title="The price of gas can\'t be edited"' : ''} /></td>
     <td><select id="eo-type-${id}" onchange="toggleEoTithe('${id}')">
       <option value="gift"${e.type==='gift'?' selected':''}>Gift / birthday</option>
       <option value="income"${e.type==='income'?' selected':''}>Other income</option>
@@ -6792,7 +6839,9 @@ function saveOther(id) {
   const date     = parseDateStrict(document.getElementById('eo-date-'+id).value);
   if (!date) { badDate(); return; }
   const descRaw  = document.getElementById('eo-desc-'+id).value.trim();
-  const amount   = parseFloat(document.getElementById('eo-amount-'+id).value);
+  const oldEntry = otherMoney.find(e => e.id === id);
+  const gasLocked = !!oldEntry && oldEntry.job === 'car' && oldEntry.category === 'gas'; // the price of gas can't be edited
+  const amount   = gasLocked ? parseFloat(oldEntry.amount) : parseFloat(document.getElementById('eo-amount-'+id).value);
   const type     = document.getElementById('eo-type-'+id).value;
   const methodVal = document.getElementById('eo-method-'+id).value;
   if (isNaN(amount) || amount < 0) { alert('Enter a valid amount.'); return; }
@@ -6826,18 +6875,7 @@ function saveOther(id) {
     }
     updated = {...old, date, desc, amount, type, method:methodVal, titheDeductible, fromMethod:null, toMethod:null, fromAcct:null, toAcct:null, bankSplits};
   }
-  // A car expense takes money out of the Car pocket when it's added. If its amount changes, give back
-  // what was taken and take out the new amount (never more than the pocket holds).
-  if (old.job === 'car' && old.type === 'expense' && type === 'expense' && amount !== parseFloat(old.amount)) {
-    const carPk = carPocket();
-    if (carPk) {
-      const oldDrawn = typeof old.pocketDrawn === 'number' ? old.pocketDrawn : (parseFloat(old.amount) || 0);
-      adjustPocketBalance(carPk.id, oldDrawn);
-      const newDrawn = Math.max(0, Math.min(amount, getPocket(carPk.id).balance || 0));
-      if (newDrawn > 0) adjustPocketBalance(carPk.id, -newDrawn);
-      updated = { ...updated, pocketDrawn: newDrawn };
-    }
-  }
+  updated = withCarPocketAdjusted(old, updated); // a car expense's amount change moves its Car-pocket draw-down too
   otherMoney = otherMoney.map(e => e.id===id ? updated : e);
   pendingOtherWrites.add(id);
   logHistory('other', `Edited entry — "${old.desc}" → "${desc}" $${amount.toFixed(2)}`, { job: null });
@@ -7193,6 +7231,117 @@ function deleteCarExpense(id) {
   renderCarView();
 }
 
+// Date text box with the calendar button, same as the other edit forms.
+function dateFieldHtml(id, iso) {
+  return `<div class="date-field" style="width:140px">
+      <input id="${id}" type="text" value="${isoToDisplay(iso)}" placeholder="MM/DD/YYYY" />
+      <button type="button" class="date-pick-btn" onclick="openDatePicker('${id}')" aria-label="Pick date"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg></button>
+      <input type="date" id="${id}-picker" class="date-picker-hidden" onchange="applyDatePicker('${id}')" tabindex="-1" />
+    </div>`;
+}
+
+// A car expense takes money out of the Car pocket when it's added. If its amount changes, give back
+// what was taken and take out the new amount (never more than the pocket holds).
+function withCarPocketAdjusted(old, updated) {
+  if (old.job !== 'car' || old.type !== 'expense' || updated.type !== 'expense') return updated;
+  const amount = parseFloat(updated.amount);
+  if (amount === parseFloat(old.amount)) return updated;
+  const pk = carPocket();
+  if (!pk) return updated;
+  const oldDrawn = typeof old.pocketDrawn === 'number' ? old.pocketDrawn : (parseFloat(old.amount) || 0);
+  adjustPocketBalance(pk.id, oldDrawn);
+  const newDrawn = Math.max(0, Math.min(amount, getPocket(pk.id).balance || 0));
+  if (newDrawn > 0) adjustPocketBalance(pk.id, -newDrawn);
+  return { ...updated, pocketDrawn: newDrawn };
+}
+
+// Edit a car expense in place on the Car page: date, description, amount, and the gas / maintenance
+// details. The price of gas (a gas fill-up's dollar amount) is locked and can't be changed here.
+function editCarExpense(id) {
+  const e = otherMoney.find(x => x.id === id);
+  const row = document.getElementById('cxrow-' + id);
+  if (!e || !row) return;
+  const isGas = e.category === 'gas';
+  const field = (label, inner) => `<div class="car-edit-field"><label>${label}</label>${inner}</div>`;
+  const maint = [['', '— unspecified —'], ['oilChange', 'Oil change'], ['tires', 'Tires'], ['brakes', 'Brakes'], ['other', 'Other']];
+  row.innerHTML =
+    field('Date', dateFieldHtml('cxe-date-' + id, e.date)) +
+    field('Description', `<input id="cxe-desc-${id}" type="text" value="${(e.desc || '').replace(/"/g, '&quot;')}" style="width:170px" />`) +
+    (isGas
+      ? field('Price', `<span class="mono" title="The price of gas can't be edited">$${money(e.amount)} (locked)</span>`)
+        + field('Gallons', `<input id="cxe-gallons-${id}" type="number" value="${e.gallons || ''}" min="0" step="0.001" style="width:90px" />`)
+        + field('&nbsp;', `<label style="display:flex;align-items:center;gap:6px;cursor:pointer;font-size:11px"><input type="checkbox" id="cxe-full-${id}"${e.filledToFull === false ? '' : ' checked'} /> Filled to full</label>`)
+      : field('Amount ($)', `<input id="cxe-amount-${id}" type="number" value="${e.amount}" min="0" step="0.01" style="width:100px" />`))
+    + (e.category === 'maintenance'
+      ? field('Type', `<select id="cxe-maint-${id}">${maint.map(([v, l]) => `<option value="${v}"${(e.maintType || '') === v ? ' selected' : ''}>${l}</option>`).join('')}</select>`)
+      : '')
+    + `<span class="row-actions">
+        <button class="act-btn save" onclick="saveCarExpense('${id}')">save</button>
+        <button class="act-btn" onclick="renderCarView()">cancel</button>
+      </span>`;
+}
+
+function saveCarExpense(id) {
+  const old = otherMoney.find(e => e.id === id);
+  if (!old) return;
+  const date = parseDateStrict(document.getElementById('cxe-date-' + id).value);
+  if (!date) { badDate(); return; }
+  const isGas = old.category === 'gas';
+  const desc = document.getElementById('cxe-desc-' + id).value.trim() || old.desc;
+  let amount = parseFloat(old.amount); // the price of gas can't be edited
+  if (!isGas) {
+    amount = parseFloat(document.getElementById('cxe-amount-' + id).value);
+    if (isNaN(amount) || amount <= 0) { alert('Enter a valid amount greater than 0.'); return; }
+  }
+  let updated = { ...old, date, desc, amount };
+  if (isGas) {
+    const gallons = parseFloat(document.getElementById('cxe-gallons-' + id).value);
+    if (isNaN(gallons) || gallons <= 0) { alert('Enter gallons for a gas fill-up.'); return; }
+    updated.gallons = gallons;
+    updated.filledToFull = document.getElementById('cxe-full-' + id).checked;
+  } else if (old.category === 'maintenance') {
+    const mt = document.getElementById('cxe-maint-' + id).value;
+    if (mt) updated.maintType = mt; else delete updated.maintType;
+  }
+  updated = withCarPocketAdjusted(old, updated);
+  otherMoney = otherMoney.map(e => e.id === id ? updated : e);
+  pendingOtherWrites.add(id);
+  logHistory('other', `Edited car ${old.category} — "${desc}" $${money(amount)} on ${fmt(date)}`, { job: 'car' });
+  save(); render(); renderCarView(); toast('Car expense updated ✓');
+}
+
+// Edit an odometer reading's date and mileage (readings are keyed by date, so a date change moves it).
+function editOdometerReading(date) {
+  const o = getOdometerEntry(date);
+  const row = document.getElementById('odorow-' + date);
+  if (!o || !row) return;
+  const field = (label, inner) => `<div class="car-edit-field"><label>${label}</label>${inner}</div>`;
+  row.innerHTML =
+    field('Date', dateFieldHtml('odoe-date-' + date, o.date)) +
+    field('Odometer (mi)', `<input id="odoe-value-${date}" type="number" value="${o.odometer}" min="0" step="1" style="width:120px" />`) +
+    `<span class="row-actions">
+        <button class="act-btn save" onclick="saveOdometerReading('${date}')">save</button>
+        <button class="act-btn" onclick="renderCarView()">cancel</button>
+      </span>`;
+}
+
+function saveOdometerReading(oldDate) {
+  const o = getOdometerEntry(oldDate);
+  if (!o) return;
+  const date = parseDateStrict(document.getElementById('odoe-date-' + oldDate).value);
+  if (!date) { badDate(); return; }
+  const odometer = parseInt(document.getElementById('odoe-value-' + oldDate).value, 10);
+  if (isNaN(odometer) || odometer < 0) { alert('Enter a valid odometer reading.'); return; }
+  if (date !== oldDate && getOdometerEntry(date)) { alert(`There's already a reading for ${fmt(date)}. Edit or delete that one first.`); return; }
+  const entry = { ...o, id: date, date, odometer };
+  odometerLog = [...odometerLog.filter(x => x.date !== oldDate), entry].sort((a, b) => a.date.localeCompare(b.date));
+  if (date !== oldDate) { pendingOdometerDeletes.add(oldDate); pendingOdometerWrites.delete(oldDate); }
+  pendingOdometerDeletes.delete(date);
+  pendingOdometerWrites.add(date);
+  logHistory('odometer', `Edited odometer reading — ${fmt(oldDate)} ${o.odometer.toLocaleString()} mi → ${fmt(date)} ${odometer.toLocaleString()} mi`, { job: 'car' });
+  save(); renderCarView(); toast('Reading updated ✓');
+}
+
 function carExpensesInRange(from, to) {
   return otherMoney.filter(e => e.job === 'car' && e.type === 'expense' && e.date >= from && e.date <= to);
 }
@@ -7414,10 +7563,13 @@ function renderOdometerList() {
     const prev = sorted[i + 1]; // next-older reading in this already-desc list
     const delta = prev ? o.odometer - prev.odometer : null;
     const tagged = o.jobMiles ? Object.entries(o.jobMiles).map(([id, mi]) => `${getJob(id).label} ${mi}mi`).join(', ') : '';
-    return `<div class="history-row">
+    return `<div class="history-row" id="odorow-${o.date}">
       <span>${fmt(o.date)}${tagged ? ` <span style="color:var(--text-faint)">(${tagged})</span>` : ''}</span>
       <span class="mono">${o.odometer.toLocaleString()} mi${delta != null ? ` <span style="color:var(--text-faint)">(+${delta})</span>` : ''}</span>
-      <button class="act-btn" onclick="deleteOdometerReading('${o.date}')">delete</button>
+      <span class="row-actions">
+        <button class="act-btn edit" onclick="editOdometerReading('${o.date}')">edit</button>
+        <button class="act-btn" onclick="deleteOdometerReading('${o.date}')">delete</button>
+      </span>
     </div>`;
   }).join('');
 }
@@ -7432,10 +7584,13 @@ function renderCarExpenseList() {
     const note = e.gallons ? ` (${e.gallons} gal${e.filledToFull === false ? ', partial' : ''})`
       : e.maintType ? ` (${maintLabels[e.maintType] || e.maintType})` : '';
     return `
-    <div class="history-row">
+    <div class="history-row" id="cxrow-${e.id}">
       <span>${fmt(e.date)} — ${e.desc}${note}</span>
       <span class="mono">$${parseFloat(e.amount).toFixed(2)}</span>
-      <button class="act-btn" onclick="deleteCarExpense('${e.id}')">delete</button>
+      <span class="row-actions">
+        <button class="act-btn edit" onclick="editCarExpense('${e.id}')">edit</button>
+        <button class="act-btn" onclick="deleteCarExpense('${e.id}')">delete</button>
+      </span>
     </div>`;
   }).join('');
 }
@@ -9742,7 +9897,8 @@ function renderMobileJobs() {
   if (enabledJobs.includes('lawn_mowing')) {
     html += `<div class="m-section-label">${getJob('lawn_mowing').label}</div>`;
     const lawnClients = clients.filter(c => jobOf(c) === 'lawn_mowing');
-    if (!lawnClients.length) {
+    const formerNames = formerClientNames('lawn_mowing');
+    if (!lawnClients.length && !formerNames.length) {
       html += `<div class="empty-state">No clients yet.</div>`;
     } else {
       html += lawnClients.map(c => {
@@ -9761,6 +9917,22 @@ function renderMobileJobs() {
             <div class="m-sub-rows" id="${subId}">
               ${openEvents.map(j => `<div class="m-sub-row"><span class="m-sub-row-main">${fmt(j.date)} — ${statusBadge(j.status)}</span><span class="m-sub-row-amt">$${eventAmount(j).toFixed(2)}</span></div>`).join('')}
             </div>` : `<div class="m-card-sub">No open events</div>`}
+        </div>`;
+      }).join('');
+      html += formerNames.map(name => {
+        const openEvents = lawnEvents.filter(j => j.client === name && jobOf(j) === 'lawn_mowing' && j.status !== 'paid')
+          .sort((a,b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id));
+        const owed = openEvents.reduce((s,j) => s + eventAmount(j), 0);
+        const subId = 'm-sub-client-' + formerPanelId(name);
+        return `<div class="m-card">
+          <div class="m-card-row">
+            <div class="m-card-title">${name}</div>
+            <div class="m-card-value">no longer in your client list</div>
+          </div>
+          <button class="m-expand-toggle" onclick="mToggleSub('${subId}')">▾ ${openEvents.length} open event${openEvents.length>1?'s':''} · $${owed.toFixed(2)} owed</button>
+          <div class="m-sub-rows" id="${subId}">
+            ${openEvents.map(j => `<div class="m-sub-row"><span class="m-sub-row-main">${fmt(j.date)} — ${statusBadge(j.status)}</span><span class="m-sub-row-amt">$${eventAmount(j).toFixed(2)}</span></div>`).join('')}
+          </div>
         </div>`;
       }).join('');
     }
