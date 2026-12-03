@@ -4378,8 +4378,8 @@ function computeBalances() {
     }
     if (j.status !== 'paid' || !j.paymentMethod) return;
     const amt = eventAmount(j);
-    { const ep = entryParts(j, amt, j.paymentMethod); addBank(ep.banks, 1); cash += ep.cash; }
-    
+    if (j.paymentMethod === 'bank') addBank(bankSplitParts(j, amt), 1);
+    else if (j.paymentMethod === 'cash') cash += amt;
   });
   otherMoney.forEach(e => {
     const amt = parseFloat(e.amount) || 0;
@@ -4390,8 +4390,8 @@ function computeBalances() {
     }
     if (!e.method) return; // entries with no recorded method don't move bank/cash
     const sign = e.type === 'expense' ? -1 : 1;
-    { const ep = entryParts(e, amt, e.method); addBank(ep.banks, sign); cash += sign * ep.cash; }
-    
+    if (e.method === 'bank') addBank(bankSplitParts(e, amt), sign);
+    else if (e.method === 'cash') cash += sign * amt;
   });
   const accounts = {};
   let bank = 0;
@@ -4444,16 +4444,13 @@ let bankSplitCtx = null;
 
 function askBankSplit(total, opts) {
   opts = opts || {};
-  const accts = opts.accts || getBankAccounts();
+  const accts = getBankAccounts();
   const totalC = Math.round(total * 100);
-  if (!opts.editTotal && (accts.length <= 1 || totalC <= 0)) return Promise.resolve([]);
+  if (accts.length <= 1 || totalC <= 0) return Promise.resolve([]);
   if (bankSplitCtx) { const prev = bankSplitCtx; bankSplitCtx = null; prev.resolve(null); }
   return new Promise(resolve => {
     const out = opts.direction === 'out';
-    bankSplitCtx = { totalC, resolve, accts, out, bal: opts.base || computeBalances(), edit: !!opts.editTotal, touch: new Set(Object.keys(opts.initial || {})) };
-    ensureBsEdit();
-    document.getElementById('bs-edit').style.display = opts.editTotal ? 'block' : 'none';
-    if (opts.editTotal) { document.getElementById('bs-old').textContent = opts.oldText || ''; document.getElementById('bs-newtotal').value = (totalC / 100).toFixed(2); }
+    bankSplitCtx = { totalC, resolve, accts, out, bal: computeBalances() };
     document.getElementById('bs-title').textContent = opts.title || (out ? 'Take it from which account?' : 'Put it in which account?');
     document.getElementById('bs-total-label').textContent = out ? 'Total to take out' : 'Total to deposit';
     document.getElementById('bs-total').textContent = titheMoney(totalC / 100);
@@ -4466,7 +4463,7 @@ function askBankSplit(total, opts) {
         <div class="bs-name">${ajEsc(a.name)}<span class="bs-bal">balance ${titheMoney(bankSplitCtx.bal.accounts[a.id] || 0)}</span></div>
         <div class="tithe-amt"><span class="tithe-amt-sign">$</span>
           <input type="text" id="bs-in-${i}" inputmode="decimal" autocomplete="off" placeholder="0.00" aria-label="Amount for ${ajEsc(a.name)}"
-                 value="${opts.initial ? (opts.initial[a.id] || 0).toFixed(2) : (a.id === pref.id ? (totalC / 100).toFixed(2) : '0.00')}"
+                 value="${a.id === pref.id ? (totalC / 100).toFixed(2) : '0.00'}"
                  oninput="bankSplitInput(${i}, this)" onkeydown="if (event.key === 'Enter') { event.preventDefault(); bankSplitGo(); }" />
         </div>
         ${accts.length > 2 ? `<button type="button" class="bs-rest" onclick="bankSplitRest(${i})" title="Put whatever is left here">rest</button>` : '<span></span>'}
@@ -4526,14 +4523,17 @@ function bankSplitValidate() {
   errEl.textContent = error;
   errEl.style.display = error ? 'block' : 'none';
   ctx.accts.forEach((a, i) => document.getElementById('bs-in-' + i).classList.toggle('invalid', diff < 0 && cents[i] > 0));
-  const sgn = ctx.out ? -1 : 1, blocks = [];
-  ctx.accts.forEach((a, i) => {
-    const bal = ctx.bal.accounts[a.id] || 0, after = roundCents(bal + sgn * cents[i] / 100);
-    if ((cents[i] > 0 || ctx.touch.has(a.id)) && after < 0) blocks.push(a.name + ' would drop to ' + titheMoney(after) + ' (' + titheMoney(bal) + ' available).');
-  });
-  if (!error && blocks.length) { error = blocks.join(' '); errEl.textContent = error; errEl.style.display = 'block'; }
-  warnEl.style.display = 'none';
-  document.getElementById('bs-go').disabled = diff !== 0 || !!error;
+  const warns = [];
+  if (ctx.out && !error) {
+    ctx.accts.forEach((a, i) => {
+      if (cents[i] > 0 && cents[i] > Math.round((ctx.bal.accounts[a.id] || 0) * 100)) {
+        warns.push('Heads up: this takes ' + titheMoney(cents[i] / 100) + ' from ' + a.name + ', but its balance is ' + titheMoney(ctx.bal.accounts[a.id] || 0) + '.');
+      }
+    });
+  }
+  warnEl.textContent = warns.join('\n');
+  warnEl.style.display = warns.length ? 'block' : 'none';
+  document.getElementById('bs-go').disabled = diff !== 0;
 }
 
 function bankSplitGo() {
@@ -4546,7 +4546,7 @@ function bankSplitGo() {
   if (biggest) bankSplitLastAcct = biggest.acct;
   bankSplitCtx = null;
   document.getElementById('bank-split-modal').style.display = 'none';
-  ctx.resolve(ctx.edit ? { total: ctx.totalC / 100, splits } : splits);
+  ctx.resolve(splits);
 }
 
 function bankSplitCancel() {
@@ -4561,59 +4561,6 @@ document.addEventListener('keydown', e => {
   if (e.key === 'Escape' && m && m.style.display === 'flex') { e.stopImmediatePropagation(); bankSplitCancel(); }
 });
 
-function ensureBsEdit() {
-  if (document.getElementById('bs-edit')) return;
-  document.getElementById('bs-desc').insertAdjacentHTML('beforebegin', '<div id="bs-edit" style="display:none;margin:0 0 12px"><div style="font-size:12px;color:var(--text-muted)">Was: <span id="bs-old"></span></div><label style="font-size:11px;display:block;margin:8px 0 4px">New total</label><div class="tithe-amt"><span class="tithe-amt-sign">$</span><input type="text" id="bs-newtotal" inputmode="decimal" autocomplete="off" oninput="bsNewTotal(this)" aria-label="New total" /></div></div>');
-}
-function bsNewTotal(el) {
-  const ctx = bankSplitCtx; if (!ctx) return;
-  let v = el.value.replace(/[^0-9.]/g, ''); const d = v.indexOf('.');
-  if (d !== -1) v = v.slice(0, d + 1) + v.slice(d + 1).replace(/\./g, '').slice(0, 2);
-  if (v !== el.value) el.value = v;
-  ctx.totalC = Math.round((parseFloat(v) || 0) * 100);
-  document.getElementById('bs-total').textContent = titheMoney(ctx.totalC / 100);
-  if (ctx.accts.length === 2) { const c0 = bankSplitCents(0); document.getElementById('bs-in-1').value = c0 <= ctx.totalC ? ((ctx.totalC - c0) / 100).toFixed(2) : ''; }
-  bankSplitValidate();
-}
-// An entry's money by location: cash part + bank-account parts (cashAmount is the cash share of a mixed split).
-function entryParts(e, total, method) {
-  if (method === 'cash') return { cash: total, banks: [] };
-  const c = Math.min(total, Math.max(0, roundCents(parseFloat(e.cashAmount) || 0)));
-  return { cash: c, banks: bankSplitParts(e, roundCents(total - c)) };
-}
-function locText(e, total) {
-  const p = entryParts(e, total, e.method || e.paymentMethod), t = [];
-  if (p.cash > 0) t.push('Cash ' + titheMoney(p.cash));
-  p.banks.filter(x => x.amount > 0).forEach(x => t.push(acctName(x.acct) + ' ' + titheMoney(x.amount)));
-  return t.join(', ') || 'nowhere';
-}
-// Balances as if this entry didn't exist, so the dialog shows what is really available for the new split.
-function balancesWithout(id) {
-  const a = lawnEvents, b = otherMoney;
-  lawnEvents = a.filter(x => x.id !== id); otherMoney = b.filter(x => x.id !== id);
-  try { return computeBalances(); } finally { lawnEvents = a; otherMoney = b; }
-}
-async function editMoneyDialog(e, oldTotal, newTotal, out, title) {
-  const base = balancesWithout(e.id); base.accounts.cash = base.cash;
-  const p = entryParts(e, oldTotal, e.method || e.paymentMethod), init = { cash: p.cash };
-  p.banks.forEach(x => { init[x.acct] = roundCents((init[x.acct] || 0) + x.amount); });
-  const r = await askBankSplit(newTotal, { direction: out ? 'out' : 'in', title, accts: getBankAccounts().concat([{ id: 'cash', name: 'Cash' }]), base, editTotal: true, initial: init, oldText: titheMoney(oldTotal) + ' — ' + locText(e, oldTotal) });
-  if (!r) return null;
-  const cash = (r.splits.find(x => x.acct === 'cash') || {}).amount || 0;
-  return { total: r.total, cash, banks: r.splits.filter(x => x.acct !== 'cash') };
-}
-// Tithe memory: income that already had its tithe paid keeps a signed adjustment (can go negative) when edited.
-function tiedBase(r) {
-  if (r.titheDeductible === false) return 0;
-  if (r.type !== undefined) return r.type === 'income' ? (parseFloat(r.amount) || 0) : 0;
-  return r.status === 'paid' ? eventAmount(r) : 0;
-}
-function withTitheAdj(old, upd) {
-  if (!old.tithePaid) return upd;
-  const k = r => ((r.method || r.paymentMethod) === 'cash') ? 'Cash' : 'Bank', d = { Bank: 0, Cash: 0 };
-  d[k(old)] -= tiedBase(old) * 0.1; d[k(upd)] += tiedBase(upd) * 0.1;
-  return { ...upd, titheAdjBank: roundCents((old.titheAdjBank || 0) + d.Bank), titheAdjCash: roundCents((old.titheAdjCash || 0) + d.Cash) };
-}
 function computeTithe() {
   // "Other income" is tithe-deductible only when its own checkbox says so
   // (defaults to true for entries created before this option existed).
@@ -4632,9 +4579,7 @@ function computeTithe() {
     otherMoney.filter(e => e.type === 'income' && e.titheDeductible !== false && e.method === 'cash' && !e.tithePaid)
               .reduce((s, e) => s + parseFloat(e.amount), 0)
   ) * 0.1);
-  const adj = lawnEvents.concat(otherMoney).reduce((t, r) => ({ b: t.b + (r.titheAdjBank || 0), c: t.c + (r.titheAdjCash || 0) }), { b: 0, c: 0 });
-  const tb = roundCents(bank + adj.b), tc = roundCents(cash + adj.c);
-  return { bank: tb, cash: tc, total: roundCents(tb + tc) };
+  return { bank, cash, total: Math.round((bank + cash) * 100) / 100 };
 }
 
 function statusBadge(s) {
@@ -4775,8 +4720,7 @@ function editClient(id) {
   row.innerHTML = `
     <input id="ec-name-${id}" value="${c.name}" style="flex:1;font-size:13px;padding:5px 8px" />
     <input id="ec-note-${id}" value="${c.note||''}" placeholder="note" style="flex:1;font-size:13px;padding:5px 8px" />
-    <span style="font-size:12px;color:var(--text-muted)">$</span>
-    <input id="ec-rate-${id}" type="number" value="${c.rate}" min="0" step="0.01" style="width:70px;font-size:13px;padding:5px 8px" />
+    <span class="mono" style="font-size:12px;color:var(--text-muted)" title="Prices can't be edited">$${money(c.rate)}/event <span style="font-size:10px;color:var(--text-faint)">locked</span></span>
     <div class="row-actions" style="margin:0">
       <button class="act-btn save" onclick="saveClient('${id}')">save</button>
       <button class="act-btn" onclick="renderClients()">cancel</button>
@@ -4786,9 +4730,9 @@ function editClient(id) {
 function saveClient(id) {
   const name = document.getElementById('ec-name-'+id).value.trim();
   const note = document.getElementById('ec-note-'+id).value.trim();
-  const rate = parseFloat(document.getElementById('ec-rate-'+id).value);
-  if (!name || isNaN(rate) || rate < 0) { alert('Name and valid rate required.'); return; }
+  if (!name) { alert('A name is required.'); return; }
   const old = clients.find(c=>c.id===id);
+  const rate = old.rate; // prices can't be edited
   clients = clients.map(c => c.id===id ? {...c, name, note, rate} : c);
   clients.sort((a,b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
   pendingClientWrites.add(id);
@@ -4937,9 +4881,8 @@ let titheModalTotalC = 0; // total owed in cents, as of when the modal was (re)o
 function titheMoney(n) { return (n < 0 ? '-' : '') + '$' + Math.abs(n).toFixed(2); }
 
 function payTithe() {
-  let { bank, cash, total } = computeTithe();
-  if (total <= 0) { toast(total < 0 ? 'No tithe due — you are ' + titheMoney(-total) + ' ahead, which reduces your next tithe' : 'No tithe is owed'); return; }
-  if (bank < 0) { cash = roundCents(cash + bank); bank = 0; } else if (cash < 0) { bank = roundCents(bank + cash); cash = 0; }
+  const { bank, cash, total } = computeTithe();
+  if (!total) return;
   titheModalTotalC = Math.round(total * 100);
   document.getElementById('tithe-total').textContent = titheMoney(total);
   const bankEl = document.getElementById('tithe-bank-input');
@@ -5011,7 +4954,6 @@ function titheModalValidate(typed) {
   }
   warnEl.textContent = warns.join('\n');
   warnEl.style.display = warns.length ? 'block' : 'none';
-  if (warns.length) goBtn.disabled = true;
 }
 
 async function submitTithe() {
@@ -5063,8 +5005,6 @@ function performTithePayment(tb, tc, splits) {
     return e;
   });
   affectedOtherIds.forEach(id => pendingOtherWrites.add(id));
-  lawnEvents = lawnEvents.map(j => (j.titheAdjBank || j.titheAdjCash) ? (pendingEventWrites.add(j.id), { ...j, titheAdjBank: 0, titheAdjCash: 0 }) : j);
-  otherMoney = otherMoney.map(e => (e.titheAdjBank || e.titheAdjCash) ? (pendingOtherWrites.add(e.id), { ...e, titheAdjBank: 0, titheAdjCash: 0 }) : e);
   const today = todayISO();
   if (tb > 0) {
     const e1 = {id:'o'+Date.now()+'b', desc:'Tithe', date:today, type:'expense', amount:tb, method:'bank', ...(splits && splits.length ? { bankSplits: splits } : {})};
@@ -5093,18 +5033,6 @@ function unpayEvent(id) {
   save(); render(); reopenPanel(j.client); toast('Event moved back to unpaid ✓');
 }
 
-async function editPaidEvent(id) {
-  const j = lawnEvents.find(x => x.id === id); if (!j) return;
-  const old = eventAmount(j);
-  const r = await editMoneyDialog(j, old, old, false, 'Edit paid event — amount & where it went');
-  if (!r) return;
-  if (r.total <= 0) { alert('Enter a valid amount.'); return; }
-  const upd = withTitheAdj(j, { ...j, amount: r.total, paymentAmount: r.total, paymentMethod: r.banks.length ? 'bank' : 'cash', bankSplits: r.banks.length ? r.banks : null, cashAmount: (r.banks.length && r.cash > 0) ? r.cash : null });
-  lawnEvents = lawnEvents.map(x => x.id === id ? upd : x);
-  pendingEventWrites.add(id);
-  logHistory('add', 'Edited paid event — ' + (j.client || '') + ' ' + fmt(j.date) + ': ' + titheMoney(old) + ' → ' + titheMoney(r.total) + ' (' + locText(upd, r.total) + ')', { job: currentJobId });
-  save(); render(); toast('Paid event updated ✓');
-}
 function renderPaidEvents() {
   if (!currentJobId) return;
   const paid = lawnEvents.filter(j => jobOf(j) === currentJobId && j.status === 'paid').sort((a,b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id));
@@ -5122,7 +5050,6 @@ function renderPaidEvents() {
         <td>${j.client}${j.title ? `<div style="font-size:10px;color:var(--text-faint);margin-top:2px">${j.title}</div>` : ''}</td>
         <td class="mono amount-pos">$${eventAmount(j).toFixed(2)}</td>
         <td><div class="row-actions">
-          <button class="act-btn edit" onclick="editPaidEvent('${j.id}')">edit</button>
           <button class="act-btn success" onclick="unpayEvent('${j.id}')">undo</button>
         </div></td>
       </tr>`).join('')}
@@ -5846,7 +5773,7 @@ function editItCheck(id) {
         <input type="date" id="ite-end-${id}-picker" class="date-picker-hidden" onchange="applyDatePicker('ite-end-${id}')" tabindex="-1" />
       </div>
     </div></td>
-    <td><input id="ite-amount-${id}" type="number" value="${eventAmount(j)}" min="0" step="0.01" style="width:90px" /></td>
+    <td class="mono" title="Prices can't be edited">$${money(eventAmount(j))} <span style="font-size:10px;color:var(--text-faint)">locked</span></td>
     <td>
       <select id="ite-status-${id}">
         <option value="uncashed"${j.status === 'uncashed' ? ' selected' : ''}>Not Cashed</option>
@@ -5865,13 +5792,12 @@ function editItCheck(id) {
 async function saveItCheck(id) {
   const dateStart = parseDateStrict(document.getElementById('ite-start-' + id).value);
   const dateEnd   = parseDateStrict(document.getElementById('ite-end-' + id).value);
-  const amount    = parseFloat(document.getElementById('ite-amount-' + id).value);
   const status    = document.getElementById('ite-status-' + id).value;
   const titheDeductible = document.getElementById('ite-tithe-' + id).checked;
   if (!dateStart || !dateEnd) { badPeriod(); return; }
   if (dateEnd < dateStart) { periodOrder(); return; }
-  if (isNaN(amount) || amount < 0) { alert('Enter a valid amount.'); return; }
   const old = lawnEvents.find(j => j.id === id);
+  const amount = eventAmount(old); // prices can't be edited
   let pocketAllocations = old.pocketAllocations || [];
   let statusFields = {};
   if (old.status !== 'cashed' && status === 'cashed') {
@@ -6175,7 +6101,7 @@ function editGenericEntry(jobId, id) {
 
   row.innerHTML = `
     <td><div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">${dateInputsHtml}</div></td>
-    <td><input id="gje-amount-${id}" type="number" value="${eventAmount(j)}" min="0" step="0.01" style="width:90px" /></td>
+    <td class="mono" title="Prices can't be edited">$${money(eventAmount(j))} <span style="font-size:10px;color:var(--text-faint)">locked</span></td>
     ${titheMode !== 'never' ? `<td>${titheHtml}</td>` : ''}
     <td><div class="row-actions">
       <button class="act-btn save" onclick="saveGenericEntry('${jobId}','${id}')">save</button>
@@ -6186,8 +6112,7 @@ function editGenericEntry(jobId, id) {
 function saveGenericEntry(jobId, id) {
   const cfg = getJob(jobId).config || {};
   const dateMode = cfg.dateMode || 'range', titheMode = cfg.titheMode || 'always';
-  const amount = parseFloat(document.getElementById('gje-amount-' + id).value);
-  if (isNaN(amount) || amount < 0) { alert('Enter a valid amount.'); return; }
+  const amount = eventAmount(lawnEvents.find(j => j.id === id)); // prices can't be edited
 
   let dateFields;
   if (dateMode === 'single') {
@@ -6792,7 +6717,7 @@ function editEvent(id) {
       <input type="date" id="ee-date-${id}-picker" class="date-picker-hidden" onchange="applyDatePicker('ee-date-${id}')" tabindex="-1" />
     </div></td>
     <td>${jobHasNoClients(jobOf(j)) ? `<input type="hidden" id="ee-client-${id}" value="${j.client}" />` : `<select id="ee-client-${id}">${clientOpts}</select>`}<input type="text" id="ee-title-${id}" value="${j.title || ''}" placeholder="Title (optional)" style="margin-top:4px;font-size:11px;padding:5px 8px" /></td>
-    <td><input id="ee-amount-${id}" type="number" value="${eventAmount(j)}" min="0" step="0.01" /></td>
+    <td class="mono" title="Prices can't be edited">$${money(eventAmount(j))} <span style="font-size:10px;color:var(--text-faint)">locked</span></td>
     <td><select id="ee-status-${id}"${j.status==='paid'?' disabled title="Use undo on the paid list to change this"':''}>
       <option value="unpaid"${j.status==='unpaid'?' selected':''}>Unpaid</option>
       <option value="check"${j.status==='check'?' selected':''}>Check coming</option>
@@ -6807,11 +6732,10 @@ function editEvent(id) {
 function saveEvent(id) {
   const date   = parseDateStrict(document.getElementById('ee-date-'+id).value);
   const client = document.getElementById('ee-client-'+id).value;
-  const amount = parseFloat(document.getElementById('ee-amount-'+id).value);
   const title  = document.getElementById('ee-title-'+id).value.trim();
   if (!date) { badDate(); return; }
-  if (isNaN(amount) || amount < 0) { alert('Enter a valid amount.'); return; }
   const old = lawnEvents.find(j=>j.id===id);
+  const amount = eventAmount(old); // prices can't be edited
   // A paid event keeps its status here (take a payment back with "undo", which also takes back its
   // pocket set-asides). An unpaid event can't be flipped to paid here — "mark paid" asks how it was paid.
   const status = old.status === 'paid' ? 'paid' : document.getElementById('ee-status-'+id).value;
@@ -6841,7 +6765,7 @@ function editOther(id) {
       <input type="date" id="eo-date-${id}-picker" class="date-picker-hidden" onchange="applyDatePicker('eo-date-${id}')" tabindex="-1" />
     </div></td>
     <td><input id="eo-desc-${id}" value="${e.desc}" /></td>
-    <td><input id="eo-amount-${id}" type="number" value="${e.amount}" min="0" step="0.01" style="width:90px"${(e.job === 'car' && e.category === 'gas') ? ' disabled title="The price of gas can\'t be edited"' : ''} /></td>
+    <td><input id="eo-amount-${id}" type="number" value="${e.amount}" min="0" step="0.01" style="width:90px" disabled title="Prices can't be edited" /></td>
     <td><select id="eo-type-${id}" onchange="toggleEoTithe('${id}')">
       <option value="gift"${e.type==='gift'?' selected':''}>Gift / birthday</option>
       <option value="income"${e.type==='income'?' selected':''}>Other income</option>
@@ -6907,15 +6831,14 @@ function toggleEoTithe(id) {
   }
 }
 
-async function saveOther(id) {
+function saveOther(id) {
   const date     = parseDateStrict(document.getElementById('eo-date-'+id).value);
   if (!date) { badDate(); return; }
   const descRaw  = document.getElementById('eo-desc-'+id).value.trim();
   const oldEntry = otherMoney.find(e => e.id === id);
-  const gasLocked = !!oldEntry && oldEntry.job === 'car' && oldEntry.category === 'gas'; // the price of gas can't be edited
-  let amount   = gasLocked ? parseFloat(oldEntry.amount) : parseFloat(document.getElementById('eo-amount-'+id).value);
+  const amount   = parseFloat(oldEntry.amount); // prices can't be edited
   const type     = document.getElementById('eo-type-'+id).value;
-  let methodVal = document.getElementById('eo-method-'+id).value;
+  const methodVal = document.getElementById('eo-method-'+id).value;
   if (isNaN(amount) || amount < 0) { alert('Enter a valid amount.'); return; }
   const old = otherMoney.find(e=>e.id===id);
   let updated, desc;
@@ -6945,21 +6868,11 @@ async function saveOther(id) {
       const aSel = document.getElementById('eo-acct-'+id);
       if (aSel && aSel.value && aSel.value !== '__keep') bankSplits = [{ acct: aSel.value, amount: roundCents(amount) }];
     }
-    let cashAmount = (methodVal === 'bank' && old.cashAmount) ? old.cashAmount : null;
-    if (old.type !== 'transfer' && !gasLocked && (roundCents(amount) !== roundCents(parseFloat(old.amount)) || methodVal !== (old.method || 'bank'))) {
-      const r = await editMoneyDialog(old, parseFloat(old.amount), amount, type === 'expense', type === 'expense' ? 'Edit amount — where it comes from' : 'Edit amount — where it goes');
-      if (!r) return;
-      if (r.total <= 0) { alert('Enter a valid amount.'); return; }
-      amount = r.total; methodVal = r.banks.length ? 'bank' : 'cash';
-      bankSplits = r.banks.length ? r.banks : null; cashAmount = (r.banks.length && r.cash > 0) ? r.cash : null;
-    }
-    updated = {...old, date, desc, amount, type, method:methodVal, titheDeductible, fromMethod:null, toMethod:null, fromAcct:null, toAcct:null, bankSplits, cashAmount};
+    updated = {...old, date, desc, amount, type, method:methodVal, titheDeductible, fromMethod:null, toMethod:null, fromAcct:null, toAcct:null, bankSplits};
   }
-  updated = withTitheAdj(old, updated);
-  updated = withCarPocketAdjusted(old, updated); // a car expense's amount change moves its Car-pocket draw-down too
   otherMoney = otherMoney.map(e => e.id===id ? updated : e);
   pendingOtherWrites.add(id);
-  logHistory('other', `Edited entry — "${old.desc}" → "${desc}" $${amount.toFixed(2)}${type !== 'transfer' ? ' (' + locText(updated, amount) + ')' : ''}`, { job: null });
+  logHistory('other', `Edited entry — "${old.desc}" → "${desc}" $${amount.toFixed(2)}`, { job: null });
   save(); render(); toast('Entry updated ✓');
 }
 
@@ -7321,21 +7234,6 @@ function dateFieldHtml(id, iso) {
     </div>`;
 }
 
-// A car expense takes money out of the Car pocket when it's added. If its amount changes, give back
-// what was taken and take out the new amount (never more than the pocket holds).
-function withCarPocketAdjusted(old, updated) {
-  if (old.job !== 'car' || old.type !== 'expense' || updated.type !== 'expense') return updated;
-  const amount = parseFloat(updated.amount);
-  if (amount === parseFloat(old.amount)) return updated;
-  const pk = carPocket();
-  if (!pk) return updated;
-  const oldDrawn = typeof old.pocketDrawn === 'number' ? old.pocketDrawn : (parseFloat(old.amount) || 0);
-  adjustPocketBalance(pk.id, oldDrawn);
-  const newDrawn = Math.max(0, Math.min(amount, getPocket(pk.id).balance || 0));
-  if (newDrawn > 0) adjustPocketBalance(pk.id, -newDrawn);
-  return { ...updated, pocketDrawn: newDrawn };
-}
-
 // Edit a car expense in place on the Car page: date, description, amount, and the gas / maintenance
 // details. The price of gas (a gas fill-up's dollar amount) is locked and can't be changed here.
 function editCarExpense(id) {
@@ -7348,15 +7246,15 @@ function editCarExpense(id) {
   row.innerHTML =
     field('Date', dateFieldHtml('cxe-date-' + id, e.date)) +
     field('Description', `<input id="cxe-desc-${id}" type="text" value="${(e.desc || '').replace(/"/g, '&quot;')}" style="width:170px" />`) +
+    field('Price', `<span class="mono" title="Prices can't be edited">$${money(e.amount)} (locked)</span>`) +
     (isGas
-      ? field('Price', `<span class="mono" title="The price of gas can't be edited">$${money(e.amount)} (locked)</span>`)
-        + field('Gallons', `<input id="cxe-gallons-${id}" type="number" value="${e.gallons || ''}" min="0" step="0.001" style="width:90px" />`)
+      ? field('Gallons', `<input id="cxe-gallons-${id}" type="number" value="${e.gallons || ''}" min="0" step="0.001" style="width:90px" />`)
         + field('&nbsp;', `<label style="display:flex;align-items:center;gap:6px;cursor:pointer;font-size:11px"><input type="checkbox" id="cxe-full-${id}"${e.filledToFull === false ? '' : ' checked'} /> Filled to full</label>`)
-      : field('Amount ($)', `<input id="cxe-amount-${id}" type="number" value="${e.amount}" min="0" step="0.01" style="width:100px" />`))
-    + (e.category === 'maintenance'
+      : '') +
+    (e.category === 'maintenance'
       ? field('Type', `<select id="cxe-maint-${id}">${maint.map(([v, l]) => `<option value="${v}"${(e.maintType || '') === v ? ' selected' : ''}>${l}</option>`).join('')}</select>`)
-      : '')
-    + `<span class="row-actions">
+      : '') +
+    `<span class="row-actions">
         <button class="act-btn save" onclick="saveCarExpense('${id}')">save</button>
         <button class="act-btn" onclick="renderCarView()">cancel</button>
       </span>`;
@@ -7367,15 +7265,10 @@ function saveCarExpense(id) {
   if (!old) return;
   const date = parseDateStrict(document.getElementById('cxe-date-' + id).value);
   if (!date) { badDate(); return; }
-  const isGas = old.category === 'gas';
   const desc = document.getElementById('cxe-desc-' + id).value.trim() || old.desc;
-  let amount = parseFloat(old.amount); // the price of gas can't be edited
-  if (!isGas) {
-    amount = parseFloat(document.getElementById('cxe-amount-' + id).value);
-    if (isNaN(amount) || amount <= 0) { alert('Enter a valid amount greater than 0.'); return; }
-  }
+  const amount = parseFloat(old.amount); // prices can't be edited
   let updated = { ...old, date, desc, amount };
-  if (isGas) {
+  if (old.category === 'gas') {
     const gallons = parseFloat(document.getElementById('cxe-gallons-' + id).value);
     if (isNaN(gallons) || gallons <= 0) { alert('Enter gallons for a gas fill-up.'); return; }
     updated.gallons = gallons;
@@ -7384,7 +7277,6 @@ function saveCarExpense(id) {
     const mt = document.getElementById('cxe-maint-' + id).value;
     if (mt) updated.maintType = mt; else delete updated.maintType;
   }
-  updated = withCarPocketAdjusted(old, updated);
   otherMoney = otherMoney.map(e => e.id === id ? updated : e);
   pendingOtherWrites.add(id);
   logHistory('other', `Edited car ${old.category} — "${desc}" $${money(amount)} on ${fmt(date)}`, { job: 'car' });
