@@ -1821,7 +1821,7 @@ html.is-mobile .m-admin-badge-btn { right: 62px; }
           </div>
         </div>
         <div><label>Amount ($)</label><input type="number" id="le-amount" min="0" step="0.01" placeholder="auto" /></div>
-        <div><label>Status</label>
+        <div id="le-status-wrap"><label>Status</label>
           <div style="display:flex;gap:6px">
             <select id="le-status" style="flex:1">
               <option value="unpaid">Unpaid</option>
@@ -1836,12 +1836,16 @@ html.is-mobile .m-admin-badge-btn { right: 62px; }
             </div>
           </div>
         </div>
+        <div id="le-odo-before-wrap" style="display:none"><label>Odometer before</label><input type="number" id="le-odo-before" min="0" step="1" placeholder="e.g. 45213" oninput="updateLeMiles()" /></div>
+        <div id="le-odo-after-wrap" style="display:none"><label>Odometer after</label><input type="number" id="le-odo-after" min="0" step="1" placeholder="e.g. 45251" oninput="updateLeMiles()" /></div>
+        <div id="le-miles-wrap" style="display:none"><label>Miles gone</label><div class="mono" id="le-miles-out" style="padding:9px 0;color:var(--text-muted)">—</div></div>
         <div id="le-title-wrap" style="display:none">
           <label>Title <span class="optional-tag">(optional)</span></label>
           <input type="text" id="le-title" placeholder="e.g. Spring cleanup" />
         </div>
       </div>
       <div class="form-actions">
+        <button type="button" id="le-tithe" class="pill-btn success" data-on="1" style="display:none;margin-right:auto" onclick="toggleLeTithe()">Tithe: On</button>
         <button class="btn btn-primary" onclick="addEvent()">Add event</button>
         <button class="btn btn-ghost" onclick="toggleForm('event-form')">Cancel</button>
       </div>
@@ -3436,7 +3440,8 @@ const JOBS = [
   { id: 'lawn_mowing', kind: 'client_service', label: 'Lawn Mowing', icon: '<svg viewBox="0 0 24 24"><path d="M9 17a3 3 0 100-6 3 3 0 000 6z"/><path d="M19 17a3 3 0 100-6 3 3 0 000 6z"/><path d="M3 17V8l6-4 6 4h3a3 3 0 013 3v6"/><path d="M9 4v9"/></svg>' },
   { id: 'ca_it', kind: 'periodic_income', label: 'CA – IT', icon: '<svg viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"/><path d="M8 21h8M12 17v4"/></svg>' },
   { id: 'car', kind: 'vehicle', label: 'Car', config: { titheMode: 'never' }, icon: '<svg viewBox="0 0 24 24"><path d="M14 16H9m10 0h3v-3.15a1 1 0 0 0-.84-.99L16 11l-2.7-3.6a1 1 0 0 0-.8-.4H5.24a2 2 0 0 0-1.8 1.1l-.8 1.63A6 6 0 0 0 2 12.42V16h2"/><circle cx="6.5" cy="16.5" r="2.5"/><circle cx="16.5" cy="16.5" r="2.5"/></svg>' },
-  { id: 'work_for_moores', kind: 'client_service', label: 'Work for Moores', config: { noClients: true, defaultStatus: 'paid' }, icon: '<svg viewBox="0 0 24 24"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 7V5a2 2 0 00-2-2h-4a2 2 0 00-2 2v2"/></svg>' }
+  { id: 'work_for_moores', kind: 'client_service', label: 'Work for Moores', config: { noClients: true, defaultStatus: 'paid' }, icon: '<svg viewBox="0 0 24 24"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 7V5a2 2 0 00-2-2h-4a2 2 0 00-2 2v2"/></svg>' },
+  { id: 'doordash', kind: 'client_service', label: 'DoorDash', config: { noClients: true, defaultStatus: 'paid', lockStatus: true, titheToggle: true, odometerFields: true }, icon: '<svg viewBox="0 0 24 24"><path d="M6 8h12l1 12H5L6 8z"/><path d="M9 8V6a3 3 0 016 0v2"/></svg>' }
 ];
 
 // ── Per-account job enablement + Firestore-defined custom job types ──
@@ -3478,6 +3483,7 @@ function jobOf(item) { return item.job || 'lawn_mowing'; }
 // to the job and stored with the job's label as the event name (so every
 // existing "j.client" display, history line and bulk action keeps working).
 function jobHasNoClients(id) { return !!(getJob(id).config && getJob(id).config.noClients); }
+function jobCfg(id) { return getJob(id).config || {}; }
 
 // ── Recurring ─────────────────────────────────────────────
 // A "recurring rule" auto-generates an entry every N days — a lawn client
@@ -3855,6 +3861,13 @@ function openJob(id) {
   document.getElementById('clients-header').style.display = nc ? 'none' : '';
   document.getElementById('le-client-wrap').style.display = nc ? 'none' : '';
   document.getElementById('le-status').value = (getJob(id).config && getJob(id).config.defaultStatus) || 'unpaid';
+
+  const cfg = jobCfg(id);
+  document.getElementById('le-status-wrap').style.display = cfg.lockStatus ? 'none' : '';
+  ['le-odo-before-wrap', 'le-odo-after-wrap', 'le-miles-wrap'].forEach(w => { document.getElementById(w).style.display = cfg.odometerFields ? '' : 'none'; });
+  document.getElementById('le-tithe').style.display = cfg.titheToggle ? '' : 'none';
+  document.getElementById('le-odo-before').value = ''; document.getElementById('le-odo-after').value = '';
+  setLeTithe(true); updateLeMiles();
   document.getElementById('main-view').style.display = 'none';
   document.getElementById('job-view').style.display = 'block';
   renderClients();
@@ -5047,7 +5060,7 @@ function renderPaidEvents() {
     <tbody>${paid.map(j => `
       <tr>
         <td class="mono">${fmt(j.date)}</td>
-        <td>${j.client}${j.title ? `<div style="font-size:10px;color:var(--text-faint);margin-top:2px">${j.title}</div>` : ''}</td>
+        <td>${j.client}${j.title ? `<div style="font-size:10px;color:var(--text-faint);margin-top:2px">${j.title}</div>` : ''}${(j.miles || j.titheDeductible === false) ? `<div style="font-size:10px;color:var(--text-faint);margin-top:2px">${[j.miles ? j.miles + ' mi' : '', j.titheDeductible === false ? 'no tithe' : ''].filter(Boolean).join(' · ')}</div>` : ''}</td>
         <td class="mono amount-pos">$${eventAmount(j).toFixed(2)}</td>
         <td><div class="row-actions">
           <button class="act-btn success" onclick="unpayEvent('${j.id}')">undo</button>
@@ -5522,6 +5535,19 @@ function prefillEventAmount() {
   inp.placeholder = '';
 }
 
+// DoorDash-style jobs: Tithe on/off button (starts On) and odometer before/after; miles gone = after - before.
+function setLeTithe(on) {
+  const b = document.getElementById('le-tithe');
+  b.dataset.on = on ? '1' : '0';
+  b.textContent = 'Tithe: ' + (on ? 'On' : 'Off');
+  b.classList.toggle('success', on);
+}
+function toggleLeTithe() { setLeTithe(document.getElementById('le-tithe').dataset.on !== '1'); }
+function updateLeMiles() {
+  const b = parseFloat(document.getElementById('le-odo-before').value), a = parseFloat(document.getElementById('le-odo-after').value);
+  document.getElementById('le-miles-out').textContent = (!isNaN(a) && !isNaN(b) && a >= b) ? (Math.round((a - b) * 10) / 10) + ' mi' : '—';
+}
+
 async function addEvent() {
   const nc = jobHasNoClients(currentJobId);
   const client = nc ? getJob(currentJobId).label : document.getElementById('le-client').value;
@@ -5533,6 +5559,20 @@ async function addEvent() {
   const amount = raw !== '' ? parseFloat(raw) : getRate(client);
   const title  = document.getElementById('le-title').value.trim();
   const newJob = {id:'l'+Date.now(), client, date, status, amount, job: currentJobId};
+
+  const cfg = jobCfg(currentJobId);
+  let odoAfter = null;
+  if (cfg.titheToggle) newJob.titheDeductible = document.getElementById('le-tithe').dataset.on === '1';
+  if (cfg.odometerFields) {
+    const bRaw = document.getElementById('le-odo-before').value, aRaw = document.getElementById('le-odo-after').value;
+    if ((bRaw === '') !== (aRaw === '')) { alert('Enter both odometer readings, or leave both blank.'); return; }
+    if (bRaw !== '') {
+      const ob = parseFloat(bRaw), oa = parseFloat(aRaw);
+      if (isNaN(ob) || isNaN(oa) || ob < 0 || oa < ob) { alert('The "after" odometer reading cannot be lower than the "before" reading.'); return; }
+      Object.assign(newJob, { odoBefore: ob, odoAfter: oa, miles: Math.round((oa - ob) * 10) / 10 });
+      odoAfter = oa;
+    }
+  }
   if (title) newJob.title = title; // optional — omit the field entirely rather than storing ''
 
   // Creating an event already marked Paid needs the same payment-method
@@ -5549,17 +5589,22 @@ async function addEvent() {
       const allocations = applyPocketRules(jobOf(newJob), amount);
       if (allocations.length) newJob.pocketAllocations = allocations;
     } else {
+      if (cfg.lockStatus) return; // always-paid job: nothing is saved if the payment prompt is cancelled
       newJob.status = 'unpaid'; // cancelled the method prompt — don't leave it paid with nowhere to post
     }
   }
 
   lawnEvents.push(newJob);
   pendingEventWrites.add(newJob.id);
+  // Log the after-dash reading in the Car odometer log, unless that day already has a higher reading
+  if (odoAfter !== null) { const ex = getOdometerEntry(date); if (!ex || odoAfter > ex.odometer) upsertOdometerReading(date, odoAfter, { silent: true }); }
   logHistory('add', `Added event — ${client} on ${fmt(date)}${title ? ` "${title}"` : ''}, ${newJob.status}${newJob.paymentMethod ? ' ('+newJob.paymentMethod+')' : ''} ($${money(amount)})`, { job: currentJobId });
   save(); render();
   document.getElementById('event-form').classList.remove('open');
   document.getElementById('le-date').value = '';
   resetEventTitleField();
+  document.getElementById('le-odo-before').value = ''; document.getElementById('le-odo-after').value = '';
+  setLeTithe(true); updateLeMiles();
   prefillEventAmount();
   toast('Event added ✓');
   if (newJob.pocketAllocations && newJob.pocketAllocations.length) {
@@ -7410,7 +7455,7 @@ function avgFillUpAmount() {
 // driving to someone (client_service kind), so CA-IT (a desk job) and Car
 // itself never show up here.
 function carOdoJobOptionsHtml(selectedId) {
-  return getEnabledJobs().filter(j => j.kind === 'client_service')
+  return getEnabledJobs().filter(j => j.kind === 'client_service' && !(j.config && j.config.odometerFields))
     .map(j => `<option value="${j.id}"${j.id === selectedId ? ' selected' : ''}>${j.label}</option>`).join('');
 }
 
@@ -7422,6 +7467,9 @@ function carMilesByJob(from, to) {
     .forEach(o => Object.entries(o.jobMiles).forEach(([jobId, miles]) => {
       totals[jobId] = (totals[jobId] || 0) + (parseFloat(miles) || 0);
     }));
+  // Miles saved on an entry itself (e.g. DoorDash odometer before/after) count too.
+  lawnEvents.filter(e => e.miles > 0 && e.date >= from && e.date <= to)
+    .forEach(e => { const id = jobOf(e); totals[id] = (totals[id] || 0) + e.miles; });
   return totals;
 }
 
