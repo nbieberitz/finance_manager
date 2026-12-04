@@ -1493,15 +1493,15 @@ html.is-mobile .m-admin-badge-btn { right: 62px; }
 .bs-name-btn { display: block; background: none; border: 0; padding: 0; margin: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; }
 .bs-name-btn:hover { opacity: .8; }
 /* ── Quick screen (index.html?quick) ── */
-html.quick-mode #pc-app { display: block !important; }
+html.quick-mode #pc-app { display: block !important; position: absolute; top: 0; left: 0; width: 1px; height: 1px; overflow: hidden; }
 html.quick-mode #mobile-app { display: none !important; }
 html.quick-mode, html.quick-mode body { overflow: hidden; }
 #quick-app { display: none; }
 html.quick-mode #quick-app { display: flex; flex-direction: column; position: fixed; inset: 0; z-index: 5000; background: var(--bg); overflow-y: auto; }
 .q-title { font-family: 'Syne', sans-serif; font-size: 20px; font-weight: 600; }
-.q-main { display: flex; flex-direction: column; gap: 14px; padding: 1rem 1.25rem 2.5rem; width: 100%; max-width: 560px; margin: 0 auto; }
-.q-btn { aspect-ratio: auto; width: 100%; min-height: 130px; font-size: 22px; }
-.q-btn-main { min-height: 190px; font-size: 26px; }
+.q-main { display: flex; flex-direction: column; gap: 14px; padding: 1rem 1.25rem 2.5rem; width: 100%; max-width: 640px; margin: 0 auto; box-sizing: border-box; }
+.q-btn { aspect-ratio: auto; width: 100%; min-height: clamp(120px, 20vh, 200px); font-size: clamp(22px, 6vw, 30px); }
+.q-btn-main { min-height: clamp(180px, 34vh, 340px); font-size: clamp(26px, 7.5vw, 36px); }
 .q-note { text-align: center; font-family: 'JetBrains Mono', monospace; font-size: 13px; color: var(--text-muted); line-height: 1.8; }
 .q-note a, .q-link { color: var(--text-faint); text-decoration: underline; cursor: pointer; }
 .q-link { text-align: center; font-size: 12px; margin-top: 6px; }
