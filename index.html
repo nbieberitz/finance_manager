@@ -21,6 +21,7 @@
   var isMobile = uaIsMobile || isIPadOS || widthIsMobile;
   if (isMobile) document.documentElement.classList.add('is-mobile');
   window.IS_MOBILE_DEVICE = isMobile;
+  if (/[?&]quick(=|&|$)/.test(location.search)) document.documentElement.classList.add('quick-mode');
 })();
 </script>
 <title>Finance Manager</title>
@@ -1491,6 +1492,26 @@ body.test-mode-active #sync-indicator { top: 58px; }
 html.is-mobile .m-admin-badge-btn { right: 62px; }
 .bs-name-btn { display: block; background: none; border: 0; padding: 0; margin: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; }
 .bs-name-btn:hover { opacity: .8; }
+/* ── Quick screen (index.html?quick) ── */
+html.quick-mode #pc-app { display: block !important; }
+html.quick-mode #mobile-app { display: none !important; }
+html.quick-mode, html.quick-mode body { overflow: hidden; }
+#quick-app { display: none; }
+html.quick-mode #quick-app { display: flex; flex-direction: column; position: fixed; inset: 0; z-index: 5000; background: var(--bg); overflow-y: auto; }
+.q-title { font-family: 'Syne', sans-serif; font-size: 20px; font-weight: 600; }
+.q-main { display: flex; flex-direction: column; gap: 14px; padding: 1rem 1.25rem 2.5rem; width: 100%; max-width: 560px; margin: 0 auto; }
+.q-btn { aspect-ratio: auto; width: 100%; min-height: 130px; font-size: 22px; }
+.q-btn-main { min-height: 190px; font-size: 26px; }
+.q-note { text-align: center; font-family: 'JetBrains Mono', monospace; font-size: 13px; color: var(--text-muted); line-height: 1.8; }
+.q-note a, .q-link { color: var(--text-faint); text-decoration: underline; cursor: pointer; }
+.q-link { text-align: center; font-size: 12px; margin-top: 6px; }
+.q-overlay { display: none; position: fixed; inset: 0; z-index: 6000; align-items: center; justify-content: center; background: rgba(11,13,11,0.88); backdrop-filter: blur(6px); }
+.q-card { width: min(92vw, 380px); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 1.25rem; }
+.q-card-title { font-family: 'Syne', sans-serif; font-size: 17px; font-weight: 600; margin-bottom: 12px; }
+.q-label { display: block; font-size: 12px; color: var(--text-muted); margin: 10px 0 4px; }
+.q-input { width: 100%; font-size: 22px; padding: 12px 14px; font-family: 'JetBrains Mono', monospace; }
+.q-card-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 16px; }
+.q-msg { position: fixed; left: 50%; top: 45%; transform: translate(-50%, -50%); z-index: 6500; opacity: 0; pointer-events: none; padding: 18px 26px; border-radius: var(--radius-lg); background: var(--surface); border: 1px solid var(--border); font-family: 'Syne', sans-serif; font-size: 20px; font-weight: 600; text-align: center; }
 </style>
 </head>
 <body>
@@ -2665,6 +2686,23 @@ html.is-mobile .m-admin-badge-btn { right: 62px; }
 <!-- ══════════════════════════════════════════════════════════
      MOBILE BUILD — shown instead of #pc-app on phones/tablets.
      ══════════════════════════════════════════════════════════ -->
+<!-- Quick screen: open index.html?quick — big buttons for DoorDash, odometer and gas -->
+<div id="quick-app">
+  <div class="m-home-header"><div class="q-title">Quick Log</div></div>
+  <div id="quick-main" class="q-main"></div>
+</div>
+<div id="quick-ask" class="q-overlay" role="dialog" aria-modal="true">
+  <div class="q-card">
+    <div id="quick-ask-title" class="q-card-title"></div>
+    <div id="quick-ask-fields"></div>
+    <div class="q-card-actions">
+      <button type="button" class="btn btn-ghost" id="quick-ask-cancel">Cancel</button>
+      <button type="button" class="btn btn-primary" id="quick-ask-go">Go</button>
+    </div>
+  </div>
+</div>
+<div id="quick-msg" class="q-msg"></div>
+
 <div id="mobile-app">
   <button class="m-admin-badge-btn" id="m-admin-badge-btn" onclick="openAdminModal()">⚙ admin</button>
 
@@ -2838,6 +2876,7 @@ function loadFromFirestore() {
       const d = snap.data();
       balances = d.balances || { bank: 0, cash: 0 };
       bankSpots = d.bankSpots || {};
+      dashSession = d.dashSession || null; dashLoaded = true; if (typeof renderQuick === 'function') renderQuick();
       if (balances.tithe_bank !== undefined || balances.tithe_cash !== undefined) {
         // Legacy fields from back when tithe-owed was a stored running
         // balance instead of computed live by computeTithe(). Strip them
@@ -3211,7 +3250,7 @@ function resetLocalState() {
   pockets = []; pocketRules = []; recurringRules = []; odometerLog = [];
   historyLog = []; lastHistoryDoc = null; allHistoryLoaded = false;
   balances = { bank: 0, cash: 0 };
-  bankAccountsRaw = {}; bankSplitLastAcct = null; bankSpots = {};
+  bankAccountsRaw = {}; bankSplitLastAcct = null; bankSpots = {}; dashSession = null; dashLoaded = false;
   lastBankCompare = ''; jobEarnPercent = {};
   enabledJobs = ['lawn_mowing', 'ca_it']; isAdmin = false;
   clearAllPending();
@@ -5643,6 +5682,7 @@ async function addEvent() {
   if (newJob.pocketAllocations && newJob.pocketAllocations.length) {
     await checkPocketsForGoalCompletion(newJob.pocketAllocations.map(a => a.pocketId));
   }
+  return true;
 }
 
 // One tap, no form: logs today's visit for a client at their standard rate.
@@ -7291,6 +7331,7 @@ async function addCarExpense() {
   document.getElementById('car-exp-odo').value = '';
   document.getElementById('car-exp-full').checked = true;
   toast('Car expense added ✓');
+  return true;
 }
 
 // Car expenses are deleted through the existing deleteOther() (shared with
@@ -9853,6 +9894,131 @@ function mShowPage(name) {
   window.scrollTo(0, 0);
 }
 function mGoHome() { mShowPage('home'); }
+
+// ══════════════════════════════════════════════════════════
+// QUICK SCREEN (index.html?quick) — big buttons for DoorDash,
+// odometer and gas. Reuses addEvent / addCarExpense /
+// upsertOdometerReading, so entries get the exact same bank
+// split, pockets, history and odometer-log handling as the
+// main site. A running DoorDash session lives only on the user
+// doc (dashSession) — nothing is logged until End.
+// ══════════════════════════════════════════════════════════
+let dashSession = null, dashLoaded = false;
+
+function quickSignIn() { if (window.IS_MOBILE_DEVICE) mobileSignIn(); else signIn(); }
+
+function renderQuick() {
+  const root = document.getElementById('quick-main'); if (!root) return;
+  if (!currentUser) { root.innerHTML = '<button class="m-signin-btn" onclick="quickSignIn()">Sign in with Google</button>'; return; }
+  if (!dashLoaded) { root.innerHTML = '<div class="q-note">Loading…</div>'; return; }
+  const s = dashSession;
+  root.innerHTML = `
+    <button class="m-home-btn ${s ? 'c-rose' : 'c-green'} q-btn q-btn-main" onclick="quickStartOrEnd()">${s ? 'End Doordash' : 'Start Doordash'}</button>
+    ${s ? `<div class="q-note">Doordash session in progress; Starting odometer: ${s.startOdometer}<br><a onclick="quickCancelSession()">Cancel session</a></div>` : ''}
+    <button class="m-home-btn c-blue q-btn" onclick="quickLogOdo()">Log odometer</button>
+    <button class="m-home-btn c-purple q-btn" onclick="quickGas()">Get Gas</button>
+    <a class="q-link" href="${location.pathname}">Open full site</a>`;
+}
+auth.onAuthStateChanged(() => renderQuick());
+
+// Shows msg for 0.5s, then fades out.
+function quickConfirm(msg) {
+  const el = document.getElementById('quick-msg');
+  el.textContent = msg; el.style.transition = 'none'; el.style.opacity = '1';
+  clearTimeout(quickConfirm.t);
+  quickConfirm.t = setTimeout(() => { el.style.transition = 'opacity 0.4s'; el.style.opacity = '0'; }, 500);
+}
+
+// fields: [{ id, label, kind: 'odo' | 'num', prefill }] -> resolves { id: number } or null if cancelled.
+// 'odo' boxes pre-fill all but the last 3 digits (see the data-odo handler).
+function quickAsk(title, fields) {
+  return new Promise(resolve => {
+    const ov = document.getElementById('quick-ask');
+    document.getElementById('quick-ask-title').textContent = title;
+    document.getElementById('quick-ask-fields').innerHTML = fields.map(f => `
+      <label class="q-label" for="qa-${f.id}">${f.label}</label>
+      <input class="q-input" id="qa-${f.id}" type="text" inputmode="${f.kind === 'odo' ? 'numeric' : 'decimal'}" autocomplete="off"${f.kind === 'odo' ? ' data-odo' : ''} value="${f.prefill || ''}" />`).join('');
+    ov.style.display = 'flex';
+    const done = val => { ov.style.display = 'none'; resolve(val); };
+    const go = () => {
+      const vals = {};
+      for (const f of fields) {
+        const v = parseFloat(document.getElementById('qa-' + f.id).value);
+        if (isNaN(v) || v <= 0) { alert('Enter a number for: ' + f.label); return; }
+        vals[f.id] = v;
+      }
+      done(vals);
+    };
+    document.getElementById('quick-ask-go').onclick = go;
+    document.getElementById('quick-ask-cancel').onclick = () => done(null);
+    ov.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); go(); } else if (e.key === 'Escape') done(null); };
+    const first = document.getElementById('qa-' + fields[0].id);
+    first.focus();
+    setTimeout(() => { try { first.setSelectionRange(first.value.length, first.value.length); } catch (_) {} }, 30);
+  });
+}
+
+async function quickStartOrEnd() {
+  if (!dashLoaded) return;
+  if (!dashSession) { // START — only stored on the user doc, nothing is logged
+    if (!enabledJobs.includes('doordash')) { alert("DoorDash isn't turned on for your account yet (Manage users' jobs)."); return; }
+    const v = await quickAsk('Starting odometer', [{ id: 'odo', label: 'Odometer', kind: 'odo' }]);
+    if (!v) return;
+    dashSession = { startOdometer: v.odo, date: todayISO(), startedAt: new Date().toISOString() };
+    userDoc().set({ dashSession }, { merge: true }).catch(err => { console.warn('Could not save session:', err); alert('Could not save the session — check your connection.'); });
+    renderQuick(); quickConfirm('Entered, Happy DoorDashing!');
+    return;
+  }
+  const s = dashSession; // END — fill the DoorDash form and let addEvent do the rest (payout popups, pockets, history, odometer log)
+  const v = await quickAsk('End DoorDash', [
+    { id: 'odo', label: 'Odometer now', kind: 'odo', prefill: odoPrefix(s.startOdometer) },
+    { id: 'amt', label: 'How much did you make? ($)', kind: 'num' }
+  ]);
+  if (!v) return;
+  currentJobId = 'doordash';
+  document.getElementById('le-status').value = 'paid';
+  document.getElementById('le-date').value = isoToDisplay(s.date);
+  document.getElementById('le-amount').value = String(v.amt);
+  document.getElementById('le-title').value = '';
+  document.getElementById('le-odo-before').value = String(s.startOdometer);
+  document.getElementById('le-odo-after').value = String(v.odo);
+  setLeTithe(true);
+  if (await addEvent()) {
+    dashSession = null;
+    userDoc().update({ dashSession: firebase.firestore.FieldValue.delete() }).catch(err => console.warn('Could not clear session:', err));
+    renderQuick(); quickConfirm('Entered ✓');
+  }
+}
+
+function quickCancelSession() {
+  if (!confirm('Cancel this DoorDash session? Nothing will be saved.')) return;
+  dashSession = null;
+  userDoc().update({ dashSession: firebase.firestore.FieldValue.delete() }).catch(err => console.warn('Could not clear session:', err));
+  renderQuick();
+}
+
+async function quickLogOdo() {
+  const v = await quickAsk('Log odometer', [{ id: 'odo', label: 'Odometer', kind: 'odo' }]);
+  if (!v) return;
+  if (upsertOdometerReading(todayISO(), v.odo, { silent: true })) { save(); quickConfirm('Entered ✓'); }
+}
+
+async function quickGas() { // same fields and steps as the Car page's gas fill-up form
+  const v = await quickAsk('Get Gas', [
+    { id: 'gal', label: 'Gallons', kind: 'num' },
+    { id: 'amt', label: 'Total price ($)', kind: 'num' },
+    { id: 'odo', label: 'Current odometer', kind: 'odo' }
+  ]);
+  if (!v) return;
+  document.getElementById('car-exp-category').value = 'gas';
+  document.getElementById('car-exp-desc').value = '';
+  document.getElementById('car-exp-date').value = '';
+  document.getElementById('car-exp-amount').value = String(v.amt);
+  document.getElementById('car-exp-gallons').value = String(v.gal);
+  document.getElementById('car-exp-odo').value = String(v.odo);
+  document.getElementById('car-exp-full').checked = true;
+  if (await addCarExpense()) quickConfirm('Entered ✓');
+}
 
 function mToggleSub(id) {
   const el = document.getElementById(id);
