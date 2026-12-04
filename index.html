@@ -1489,6 +1489,8 @@ textarea.backup-input { resize: vertical; min-height: 110px; line-height: 1.5; }
 /* Don't sit on top of the test-mode banner's Exit button, or the mobile admin badge */
 body.test-mode-active #sync-indicator { top: 58px; }
 html.is-mobile .m-admin-badge-btn { right: 62px; }
+.bs-name-btn { display: block; background: none; border: 0; padding: 0; margin: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; }
+.bs-name-btn:hover { opacity: .8; }
 </style>
 </head>
 <body>
@@ -1836,8 +1838,8 @@ html.is-mobile .m-admin-badge-btn { right: 62px; }
             </div>
           </div>
         </div>
-        <div id="le-odo-before-wrap" style="display:none"><label>Odometer before</label><input type="number" id="le-odo-before" min="0" step="1" placeholder="e.g. 45213" oninput="updateLeMiles()" /></div>
-        <div id="le-odo-after-wrap" style="display:none"><label>Odometer after</label><input type="number" id="le-odo-after" min="0" step="1" placeholder="e.g. 45251" oninput="updateLeMiles()" /></div>
+        <div id="le-odo-before-wrap" style="display:none"><label>Odometer before</label><input type="text" inputmode="numeric" pattern="[0-9]*" data-odo id="le-odo-before" placeholder="e.g. 45213" oninput="updateLeMiles()" /></div>
+        <div id="le-odo-after-wrap" style="display:none"><label>Odometer after</label><input type="text" inputmode="numeric" pattern="[0-9]*" data-odo data-odo-ref="le-odo-before" id="le-odo-after" placeholder="e.g. 45251" oninput="updateLeMiles()" /></div>
         <div id="le-miles-wrap" style="display:none"><label>Miles gone</label><div class="mono" id="le-miles-out" style="padding:9px 0;color:var(--text-muted)">—</div></div>
         <div id="le-title-wrap" style="display:none">
           <label>Title <span class="optional-tag">(optional)</span></label>
@@ -2092,7 +2094,7 @@ html.is-mobile .m-admin-badge-btn { right: 62px; }
         </div>
         <div><label>Amount ($)</label><input type="number" id="car-exp-amount" min="0" step="0.01" placeholder="0.00" /></div>
         <div id="car-exp-gallons-wrap"><label>Gallons</label><input type="number" id="car-exp-gallons" min="0" step="0.001" placeholder="e.g. 11.2" /></div>
-        <div id="car-exp-odo-wrap"><label>Odometer today (optional)</label><input type="number" id="car-exp-odo" min="0" step="1" placeholder="logs it in one go" /></div>
+        <div id="car-exp-odo-wrap"><label>Odometer today (optional)</label><input type="text" inputmode="numeric" pattern="[0-9]*" data-odo id="car-exp-odo" placeholder="logs it in one go" /></div>
         <div id="car-exp-full-wrap" style="display:flex;align-items:center;gap:8px;padding-top:22px">
           <input type="checkbox" id="car-exp-full" checked style="width:auto" />
           <label style="margin:0">Filled to full</label>
@@ -2159,7 +2161,7 @@ html.is-mobile .m-admin-badge-btn { right: 62px; }
             <input type="date" id="car-odo-date-picker" class="date-picker-hidden" onchange="applyDatePicker('car-odo-date')" tabindex="-1" />
           </div>
         </div>
-        <div><label>Odometer</label><input type="number" id="car-odo-value" min="0" step="1" placeholder="e.g. 45213" /></div>
+        <div><label>Odometer</label><input type="text" inputmode="numeric" pattern="[0-9]*" data-odo id="car-odo-value" placeholder="e.g. 45213" /></div>
         <div><label>Miles for a job (optional)</label><select id="car-odo-job"><option value="">— none —</option></select></div>
         <div><label>Job miles</label><input type="number" id="car-odo-job-miles" min="0" step="1" placeholder="e.g. 15" /></div>
       </div>
@@ -2835,6 +2837,7 @@ function loadFromFirestore() {
     if (snap.exists) {
       const d = snap.data();
       balances = d.balances || { bank: 0, cash: 0 };
+      bankSpots = d.bankSpots || {};
       if (balances.tithe_bank !== undefined || balances.tithe_cash !== undefined) {
         // Legacy fields from back when tithe-owed was a stored running
         // balance instead of computed live by computeTithe(). Strip them
@@ -3208,7 +3211,7 @@ function resetLocalState() {
   pockets = []; pocketRules = []; recurringRules = []; odometerLog = [];
   historyLog = []; lastHistoryDoc = null; allHistoryLoaded = false;
   balances = { bank: 0, cash: 0 };
-  bankAccountsRaw = {}; bankSplitLastAcct = null;
+  bankAccountsRaw = {}; bankSplitLastAcct = null; bankSpots = {};
   lastBankCompare = ''; jobEarnPercent = {};
   enabledJobs = ['lawn_mowing', 'ca_it']; isAdmin = false;
   clearAllPending();
@@ -4300,6 +4303,28 @@ const DEFAULT_ACCT_ID = 'savings';
 const DEFAULT_ACCT_NAME = 'Savings Account';
 let bankAccountsRaw = {};          // the user doc's bankAccounts map, as stored
 let bankSplitLastAcct = null;      // account picked last time (pre-selected next time)
+let bankSpots = {};                // per spot (e.g. 'job_doordash', 'tithe'): account last fully placed; lives on the user doc so both sites share it
+function rememberBankSpot(spot, acctId) {
+  if (!spot || bankSpots[spot] === acctId) return;
+  bankSpots[spot] = acctId;
+  if (currentUser) userDoc().set({ bankSpots: { [spot]: acctId } }, { merge: true }).catch(err => console.warn('Could not save account choice:', err));
+}
+
+// Odometer boxes (input[data-odo]): on focus, if empty, pre-fill every digit except the last 3
+// from the previous reading (or from the box named in data-odo-ref once that one is filled in).
+function odoPrefix(n) { const s = String(Math.floor(Number(n) || 0)); return s.length > 3 ? s.slice(0, -3) : ''; }
+document.addEventListener('focusin', e => {
+  const el = e.target;
+  if (!el || !el.matches || !el.matches('input[data-odo]') || el.value !== '') return;
+  const last = odometerLog.reduce((m, o) => (!m || o.date > m.date ? o : m), null);
+  let ref = last ? last.odometer : null;
+  const rel = el.dataset.odoRef ? document.getElementById(el.dataset.odoRef) : null;
+  if (rel && !isNaN(parseFloat(rel.value))) ref = parseFloat(rel.value);
+  const p = ref == null ? '' : odoPrefix(ref);
+  if (!p) return;
+  el.value = p;
+  setTimeout(() => { try { el.setSelectionRange(p.length, p.length); } catch (_) {} }, 0);
+});
 
 function roundCents(n) { return Math.round(n * 100) / 100; }
 // Always rounds UP to the next cent. The inner round strips floating-point noise
@@ -4463,17 +4488,18 @@ function askBankSplit(total, opts) {
   if (bankSplitCtx) { const prev = bankSplitCtx; bankSplitCtx = null; prev.resolve(null); }
   return new Promise(resolve => {
     const out = opts.direction === 'out';
-    bankSplitCtx = { totalC, resolve, accts, out, bal: computeBalances() };
+    const spot = (opts.spot || ((opts.direction || 'in') + ':' + (opts.title || ''))).replace(/[^A-Za-z0-9_-]/g, '_');
+    bankSplitCtx = { totalC, resolve, accts, out, spot, bal: computeBalances() };
     document.getElementById('bs-title').textContent = opts.title || (out ? 'Take it from which account?' : 'Put it in which account?');
     document.getElementById('bs-total-label').textContent = out ? 'Total to take out' : 'Total to deposit';
     document.getElementById('bs-total').textContent = titheMoney(totalC / 100);
     document.getElementById('bs-desc').textContent = accts.length === 2
       ? 'Change one amount and the other adjusts. You can split it between both.'
       : 'Split it across your accounts any way you like. The amounts must add up to the total.';
-    const pref = accts.find(a => a.id === bankSplitLastAcct) || accts[0];
+    const pref = accts.find(a => a.id === bankSpots[spot]) || accts.find(a => a.id === bankSplitLastAcct) || accts[0];
     document.getElementById('bs-list').innerHTML = accts.map((a, i) => `
       <div class="bs-row">
-        <div class="bs-name">${ajEsc(a.name)}<span class="bs-bal">balance ${titheMoney(bankSplitCtx.bal.accounts[a.id] || 0)}</span></div>
+        <div class="bs-name"><button type="button" class="bs-name-btn" onclick="bankSplitFull(${i})" title="Put the whole amount here">${ajEsc(a.name)}</button><span class="bs-bal">balance ${titheMoney(bankSplitCtx.bal.accounts[a.id] || 0)}</span></div>
         <div class="tithe-amt"><span class="tithe-amt-sign">$</span>
           <input type="text" id="bs-in-${i}" inputmode="decimal" autocomplete="off" placeholder="0.00" aria-label="Amount for ${ajEsc(a.name)}"
                  value="${a.id === pref.id ? (totalC / 100).toFixed(2) : '0.00'}"
@@ -4510,6 +4536,12 @@ function bankSplitInput(i, el) {
     const c = bankSplitCents(i);
     other.value = c <= ctx.totalC ? ((ctx.totalC - c) / 100).toFixed(2) : '';
   }
+  bankSplitValidate();
+}
+
+function bankSplitFull(i) { // clicking an account's name puts the whole amount there
+  const ctx = bankSplitCtx; if (!ctx) return;
+  ctx.accts.forEach((a, k) => { document.getElementById('bs-in-' + k).value = k === i ? (ctx.totalC / 100).toFixed(2) : '0.00'; });
   bankSplitValidate();
 }
 
@@ -4557,6 +4589,7 @@ function bankSplitGo() {
   ctx.accts.forEach((a, i) => { if (cents[i] > 0) splits.push({ acct: a.id, amount: cents[i] / 100 }); });
   const biggest = splits.slice().sort((x, y) => y.amount - x.amount)[0];
   if (biggest) bankSplitLastAcct = biggest.acct;
+  if (splits.length === 1 && ctx.spot) rememberBankSpot(ctx.spot, splits[0].acct); // fully placed in one account: remember it for this spot
   bankSplitCtx = null;
   document.getElementById('bank-split-modal').style.display = 'none';
   ctx.resolve(splits);
@@ -4988,7 +5021,7 @@ async function submitTithe() {
   // underneath, so cancelling the account dialog just returns to it untouched.
   let splits = [];
   if (bankC > 0) {
-    splits = await askBankSplit(bankC / 100, { direction: 'out', title: 'Take the tithe from which account?' });
+    splits = await askBankSplit(bankC / 100, { direction: 'out', title: 'Take the tithe from which account?', spot: 'tithe' });
     if (splits === null) return;
   }
   closeTitheModal();
@@ -5372,7 +5405,7 @@ async function bulkMarkPaid() {
       const prev = j.status;
       let splits = [];
       if (m === 'bank') {
-        splits = await askBankSplit(amount, { direction: 'in', title: 'Deposit into which account?' });
+        splits = await askBankSplit(amount, { direction: 'in', title: 'Deposit into which account?', spot: 'job:' + jobOf(j) });
         if (splits === null) continue; // cancelled — skip this event
       }
       const allocations = applyPocketRules(jobOf(j), amount);
@@ -5391,7 +5424,7 @@ async function bulkMarkPaid() {
   // splits, so undoing or deleting one stays correct).
   const splitsByJob = {};
   if (method === 'bank') {
-    const batchSplits = await askBankSplit(jobs.reduce((t, j) => t + eventAmount(j), 0), { direction: 'in', title: 'Deposit into which account(s)?' });
+    const batchSplits = await askBankSplit(jobs.reduce((t, j) => t + eventAmount(j), 0), { direction: 'in', title: 'Deposit into which account(s)?', spot: 'job:' + (jobs.length ? jobOf(jobs[0]) : currentJobId) });
     if (batchSplits === null) return;
     if (batchSplits.length) {
       const per = allocateSplitsAcross(jobs.map(j => eventAmount(j)), batchSplits);
@@ -5476,7 +5509,7 @@ async function markPaid(id) {
   // Bank payment + more than one account: ask which account(s) it lands in.
   let splits = [];
   if (method === 'bank') {
-    splits = await askBankSplit(amount, { direction: 'in', title: 'Deposit into which account?' });
+    splits = await askBankSplit(amount, { direction: 'in', title: 'Deposit into which account?', spot: 'job:' + jobOf(j) });
     if (splits === null) return;
   }
   const allocations = applyPocketRules(jobOf(j), amount);
@@ -5581,7 +5614,7 @@ async function addEvent() {
   if (status === 'paid') {
     const method = await promptPaymentMethod();
     let splits = [];
-    if (method === 'bank') splits = await askBankSplit(amount, { direction: 'in', title: 'Deposit into which account?' });
+    if (method === 'bank') splits = await askBankSplit(amount, { direction: 'in', title: 'Deposit into which account?', spot: 'job:' + currentJobId });
     if (method && splits !== null) {
       newJob.paymentMethod = method;
       newJob.paymentAmount = amount;
@@ -5737,7 +5770,7 @@ async function addItCheck() {
   if (isNaN(amount) || amount <= 0) { alert('Enter a valid amount.'); return; }
   let splits = [];
   if (status === 'cashed') {
-    splits = await askBankSplit(effectiveEarnings({ amount, job: 'ca_it' }), { direction: 'in', title: 'Deposit the paycheck into which account?' });
+    splits = await askBankSplit(effectiveEarnings({ amount, job: 'ca_it' }), { direction: 'in', title: 'Deposit the paycheck into which account?', spot: 'job:ca_it' });
     if (splits === null) return;
   }
   const allocations = status === 'cashed' ? applyPocketRules('ca_it', effectiveEarnings({ amount, job: 'ca_it' })) : [];
@@ -5778,7 +5811,7 @@ async function markCheckCashed(id) {
   const prev = j.status;
   const amount = eventAmount(j);
   // A cashed paycheck always deposits to the bank — with 2+ accounts, ask which.
-  const splits = await askBankSplit(effectiveEarnings(j), { direction: 'in', title: 'Deposit the paycheck into which account?' });
+  const splits = await askBankSplit(effectiveEarnings(j), { direction: 'in', title: 'Deposit the paycheck into which account?', spot: 'job:' + jobOf(j) });
   if (splits === null) return;
   const allocations = applyPocketRules('ca_it', effectiveEarnings(j));
   lawnEvents = lawnEvents.map(jb => jb.id === id ? { ...jb, status: 'cashed', earnPercent: earnPercentFor(jobOf(jb)), bankSplits: splits.length ? splits : null, ...(allocations.length ? { pocketAllocations: allocations } : {}) } : jb);
@@ -5849,7 +5882,7 @@ async function saveItCheck(id) {
     // Newly cashed through the edit form: same steps as "mark cashed" — pick the deposit
     // account(s), set money aside for pockets, and lock in the current Earn %.
     const earned = effectiveEarnings({ amount, job: 'ca_it' });
-    const splits = await askBankSplit(earned, { direction: 'in', title: 'Deposit into which account?' });
+    const splits = await askBankSplit(earned, { direction: 'in', title: 'Deposit into which account?', spot: 'job:ca_it' });
     if (splits === null) return;
     pocketAllocations = applyPocketRules('ca_it', earned);
     statusFields = { bankSplits: splits.length ? splits : null, earnPercent: earnPercentFor('ca_it') };
@@ -6094,7 +6127,7 @@ async function markGenericCashed(jobId, id) {
   const prev = j.status;
   const amount = eventAmount(j);
   // Cashed entries deposit to the bank — with 2+ accounts, ask which.
-  const splits = await askBankSplit(effectiveEarnings(j), { direction: 'in', title: 'Deposit into which account?' });
+  const splits = await askBankSplit(effectiveEarnings(j), { direction: 'in', title: 'Deposit into which account?', spot: 'job:' + jobOf(j) });
   if (splits === null) return;
   const allocations = applyPocketRules(jobId, effectiveEarnings(j));
   lawnEvents = lawnEvents.map(jb => jb.id === id ? { ...jb, status: 'cashed', earnPercent: earnPercentFor(jobOf(jb)), bankSplits: splits.length ? splits : null, ...(allocations.length ? { pocketAllocations: allocations } : {}) } : jb);
@@ -6692,7 +6725,7 @@ async function addOtherMoney() {
     const titheDeductible = type === 'income' ? document.getElementById('om-tithe').checked : false;
     let splits = [];
     if (method === 'bank') {
-      splits = await askBankSplit(amount, { direction: type === 'expense' ? 'out' : 'in' });
+      splits = await askBankSplit(amount, { direction: type === 'expense' ? 'out' : 'in', spot: 'other:' + type });
       if (splits === null) return;
     }
     const pocketAllocations = type === 'income' ? applyPocketRules(GENERAL_INCOME_JOB_ID, amount) : [];
@@ -7230,7 +7263,7 @@ async function addCarExpense() {
     if (avg && amount > avg * 1.75 && !confirm(`That's $${amount.toFixed(2)} — well above your usual fill-up (around $${avg.toFixed(2)}). Add it anyway?`)) return;
   }
   // Car expenses are always paid from the bank — with 2+ accounts, ask which.
-  const carSplits = await askBankSplit(amount, { direction: 'out', title: 'Pay this from which account?' });
+  const carSplits = await askBankSplit(amount, { direction: 'out', title: 'Pay this from which account?', spot: 'car:' + category });
   if (carSplits === null) return;
   const desc = descRaw || ({ gas: 'Gas', insurance: 'Insurance', maintenance: 'Maintenance', registration: 'Registration' }[category] || 'Car expense');
   const newEntry = {
@@ -8569,7 +8602,7 @@ async function showPocketPurchaseFlow(pocketId) {
   if (!method) return;
   let splits = [];
   if (method === 'bank') {
-    splits = await askBankSplit(pocket.balance || 0, { direction: 'out', title: 'Pay for it from which account?' });
+    splits = await askBankSplit(pocket.balance || 0, { direction: 'out', title: 'Pay for it from which account?', spot: 'pocket-buy' });
     if (splits === null) return;
   }
 
