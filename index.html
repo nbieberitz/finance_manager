@@ -2421,20 +2421,6 @@ html.quick-mode #payment-modal > div, html.quick-mode #bank-split-modal .modal-b
       <div id="fh-title" style="font-family:'Syne',sans-serif;font-size:12px;font-weight:500;letter-spacing:0.06em;color:var(--text-muted);text-transform:uppercase">Full History</div>
       <button class="pill-btn" onclick="closeFullHistory()">✕ Close</button>
     </div>
-    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:10px 1.25rem;border-bottom:1px solid var(--border);background:var(--surface2);">
-      <input type="text" id="fh-filter-text" placeholder="Search…" oninput="applyHistoryFilter()" style="flex:2;min-width:140px" />
-      <div class="date-field" style="width:118px">
-        <input type="text" id="fh-filter-from" placeholder="From" onchange="applyHistoryFilter()" />
-        <button type="button" class="date-pick-btn" onclick="openDatePicker('fh-filter-from')" aria-label="Pick date"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg></button>
-        <input type="date" id="fh-filter-from-picker" class="date-picker-hidden" onchange="applyDatePicker('fh-filter-from'); applyHistoryFilter()" tabindex="-1" />
-      </div>
-      <div class="date-field" style="width:118px">
-        <input type="text" id="fh-filter-to" placeholder="To" onchange="applyHistoryFilter()" />
-        <button type="button" class="date-pick-btn" onclick="openDatePicker('fh-filter-to')" aria-label="Pick date"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg></button>
-        <input type="date" id="fh-filter-to-picker" class="date-picker-hidden" onchange="applyDatePicker('fh-filter-to'); applyHistoryFilter()" tabindex="-1" />
-      </div>
-      <button class="pill-btn" onclick="clearHistoryFilter()">Clear</button>
-    </div>
     <div id="fh-entries" style="max-height:70vh;overflow-y:auto;"></div>
     <div style="display:flex;align-items:center;justify-content:space-between;padding:10px 1.25rem;border-top:1px solid var(--border);background:var(--surface2);">
       <button class="pill-btn" id="fh-prev" onclick="showFullHistory(fullHistoryPage-1)">← Prev</button>
@@ -5195,61 +5181,28 @@ function renderAllHistory() {
 let fullHistoryPage = 1;
 const FH_PAGE_SIZE = 50;
 let fhJobFilter; // undefined = not yet set; 'all' = every entry; null = income/expenses (job:null); job id = scoped to that job
-let fhFilterText = '', fhFilterFrom = '', fhFilterTo = '';
 
 function showFullHistory(page, jobFilter) {
-  if (jobFilter !== undefined) {
-    // A fresh open (as opposed to a page/refresh call) — start the filter clean
-    // so a search from a previous job/category doesn't leak into this view.
-    fhJobFilter = jobFilter;
-    fhFilterText = ''; fhFilterFrom = ''; fhFilterTo = '';
-    ['fh-filter-text','fh-filter-from','fh-filter-to'].forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; });
-  }
+  if (jobFilter !== undefined) fhJobFilter = jobFilter; // a fresh open scopes the view to that job/category
   const jobFiltered = fhJobFilter === 'all' ? historyLog : historyLog.filter(h => getEntryJob(h) === fhJobFilter);
-  const list = jobFiltered.filter(h => matchesText(fhFilterText, h.message) && inDateRange(h.ts, fhFilterFrom, fhFilterTo));
-  const filterActive = !!(fhFilterText.trim() || fhFilterFrom || fhFilterTo);
+  const list = jobFiltered;
   const totalPages = Math.ceil(list.length / FH_PAGE_SIZE);
   fullHistoryPage = Math.max(1, Math.min(page, Math.max(1, totalPages)));
   const start = (fullHistoryPage - 1) * FH_PAGE_SIZE;
   const entries = list.slice(start, start + FH_PAGE_SIZE);
   const loadMoreBtn = !allHistoryLoaded
     ? `<button class="pill-btn" style="margin-top:8px" onclick="loadMoreHistory()">Load more from server…</button>` : '';
-  const notLoadedHint = (filterActive && !allHistoryLoaded)
-    ? `<div class="empty-state" style="padding:10px 1.25rem;text-align:left;font-size:11px">Searching ${historyLog.length} loaded entries — older ones aren't fetched yet. <span style="text-decoration:underline;cursor:pointer;color:var(--accent-bright)" onclick="fhLoadAllAndSearch()">Load everything to search all history</span></div>`
-    : '';
   document.getElementById('fh-title').textContent =
     fhJobFilter === 'all' ? 'Full History — All Jobs'
     : fhJobFilter === null ? 'Full History — Income & Expenses'
     : `Full History — ${getJob(fhJobFilter).label}`;
-  document.getElementById('fh-entries').innerHTML = notLoadedHint + (entries.length
+  document.getElementById('fh-entries').innerHTML = (entries.length
     ? entries.map(historyEntryHTML).join('')
-    : `<div class="empty-state">${filterActive ? 'No entries match your filter.' : 'No entries.'}</div>`) + loadMoreBtn;
+    : '<div class="empty-state">No entries.</div>') + loadMoreBtn;
   document.getElementById('fh-page-info').textContent = `Page ${fullHistoryPage} of ${Math.max(1,totalPages)}`;
   document.getElementById('fh-prev').disabled = fullHistoryPage <= 1;
   document.getElementById('fh-next').disabled = fullHistoryPage >= totalPages;
   document.getElementById('full-history-modal').style.display = 'flex';
-}
-
-function applyHistoryFilter() {
-  fhFilterText = document.getElementById('fh-filter-text').value;
-  fhFilterFrom = filterDateVal('fh-filter-from');
-  fhFilterTo   = filterDateVal('fh-filter-to');
-  showFullHistory(1);
-}
-
-function clearHistoryFilter() {
-  document.getElementById('fh-filter-text').value = '';
-  document.getElementById('fh-filter-from').value = '';
-  document.getElementById('fh-filter-to').value = '';
-  applyHistoryFilter();
-}
-
-// Loops loadMoreHistory() (50 entries/fetch) until the whole collection is
-// local, then re-applies the current filter. loadMoreHistory() already
-// re-renders the open modal after every batch, so progress is visible.
-async function fhLoadAllAndSearch() {
-  while (!allHistoryLoaded) await loadMoreHistory();
-  showFullHistory(1);
 }
 
 function closeFullHistory() {
