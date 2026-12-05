@@ -1492,26 +1492,30 @@ body.test-mode-active #sync-indicator { top: 58px; }
 html.is-mobile .m-admin-badge-btn { right: 62px; }
 .bs-name-btn { display: block; background: none; border: 0; padding: 0; margin: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; }
 .bs-name-btn:hover { opacity: .8; }
-/* ── Quick screen (index.html?quick) ── */
+/* ── Quick screen (index.html?quick) ── --q-k scales sizes up when a phone shows the page at "desktop site" width (1 normally) */
 html.quick-mode #pc-app { display: block !important; position: absolute; top: 0; left: 0; width: 1px; height: 1px; overflow: hidden; }
 html.quick-mode #mobile-app { display: none !important; }
 html.quick-mode, html.quick-mode body { overflow: hidden; }
 #quick-app { display: none; }
 html.quick-mode #quick-app { display: flex; flex-direction: column; position: fixed; inset: 0; z-index: 5000; background: var(--bg); overflow-y: auto; }
-.q-title { font-family: 'Syne', sans-serif; font-size: 20px; font-weight: 600; }
-.q-main { display: flex; flex-direction: column; gap: 14px; padding: 1rem 1.25rem 2.5rem; width: 100%; max-width: 640px; margin: 0 auto; box-sizing: border-box; }
-.q-btn { aspect-ratio: auto; width: 100%; min-height: clamp(120px, 20vh, 200px); font-size: clamp(22px, 6vw, 30px); }
-.q-btn-main { min-height: clamp(180px, 34vh, 340px); font-size: clamp(26px, 7.5vw, 36px); }
-.q-note { text-align: center; font-family: 'JetBrains Mono', monospace; font-size: 13px; color: var(--text-muted); line-height: 1.8; }
+.q-title { font-family: 'Syne', sans-serif; font-size: calc(20px * var(--q-k, 1)); font-weight: 600; }
+.q-main { display: flex; flex-direction: column; gap: calc(14px * var(--q-k, 1)); padding: calc(16px * var(--q-k, 1)) calc(20px * var(--q-k, 1)) calc(40px * var(--q-k, 1)); width: 100%; max-width: calc(640px * var(--q-k, 1)); margin: 0 auto; box-sizing: border-box; }
+.q-btn { aspect-ratio: auto; width: 100%; min-height: clamp(calc(120px * var(--q-k, 1)), 20vh, calc(200px * var(--q-k, 1))); font-size: calc(24px * var(--q-k, 1)); border-radius: calc(20px * var(--q-k, 1)); }
+.q-btn-main { min-height: clamp(calc(180px * var(--q-k, 1)), 34vh, calc(340px * var(--q-k, 1))); font-size: calc(30px * var(--q-k, 1)); }
+.q-note { text-align: center; font-family: 'JetBrains Mono', monospace; font-size: calc(13px * var(--q-k, 1)); color: var(--text-muted); line-height: 1.8; }
 .q-note a, .q-link { color: var(--text-faint); text-decoration: underline; cursor: pointer; }
-.q-link { text-align: center; font-size: 12px; margin-top: 6px; }
+.q-link { text-align: center; font-size: calc(13px * var(--q-k, 1)); margin-top: calc(6px * var(--q-k, 1)); }
 .q-overlay { display: none; position: fixed; inset: 0; z-index: 6000; align-items: center; justify-content: center; background: rgba(11,13,11,0.88); backdrop-filter: blur(6px); }
-.q-card { width: min(92vw, 380px); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 1.25rem; }
-.q-card-title { font-family: 'Syne', sans-serif; font-size: 17px; font-weight: 600; margin-bottom: 12px; }
-.q-label { display: block; font-size: 12px; color: var(--text-muted); margin: 10px 0 4px; }
-.q-input { width: 100%; font-size: 22px; padding: 12px 14px; font-family: 'JetBrains Mono', monospace; }
-.q-card-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 16px; }
-.q-msg { position: fixed; left: 50%; top: 45%; transform: translate(-50%, -50%); z-index: 6500; opacity: 0; pointer-events: none; padding: 18px 26px; border-radius: var(--radius-lg); background: var(--surface); border: 1px solid var(--border); font-family: 'Syne', sans-serif; font-size: 20px; font-weight: 600; text-align: center; }
+@media (pointer: coarse) { .q-overlay { align-items: flex-start; padding-top: 8vh; } }
+.q-card { width: min(92vw, calc(380px * var(--q-k, 1))); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: calc(20px * var(--q-k, 1)); box-sizing: border-box; }
+.q-card-title { font-family: 'Syne', sans-serif; font-size: calc(17px * var(--q-k, 1)); font-weight: 600; margin-bottom: calc(12px * var(--q-k, 1)); }
+.q-label { display: block; font-size: calc(12px * var(--q-k, 1)); color: var(--text-muted); margin: calc(10px * var(--q-k, 1)) 0 calc(4px * var(--q-k, 1)); }
+.q-input { width: 100%; box-sizing: border-box; font-size: calc(22px * var(--q-k, 1)); padding: calc(12px * var(--q-k, 1)) calc(14px * var(--q-k, 1)); font-family: 'JetBrains Mono', monospace; }
+.q-card-actions { display: flex; gap: calc(8px * var(--q-k, 1)); justify-content: flex-end; margin-top: calc(16px * var(--q-k, 1)); }
+.q-card .btn { font-size: calc(14px * var(--q-k, 1)); padding: calc(10px * var(--q-k, 1)) calc(20px * var(--q-k, 1)); }
+.q-msg { position: fixed; left: 50%; top: 45%; transform: translate(-50%, -50%); z-index: 6500; opacity: 0; pointer-events: none; padding: calc(18px * var(--q-k, 1)) calc(26px * var(--q-k, 1)); border-radius: var(--radius-lg); background: var(--surface); border: 1px solid var(--border); font-family: 'Syne', sans-serif; font-size: calc(20px * var(--q-k, 1)); font-weight: 600; text-align: center; white-space: nowrap; }
+/* the app's own payout popups (Bank/Cash, account split), scaled the same way */
+html.quick-mode #payment-modal > div, html.quick-mode #bank-split-modal .modal-box { zoom: var(--q-k, 1); }
 </style>
 </head>
 <body>
@@ -9904,6 +9908,15 @@ function mGoHome() { mShowPage('home'); }
 // doc (dashSession) — nothing is logged until End.
 // ══════════════════════════════════════════════════════════
 let dashSession = null, dashLoaded = false;
+
+// Phones that show the site at "desktop site" width (~980px) draw everything tiny. --q-k = how many times wider the page is
+// than the screen (1 on a normal phone or a PC); the quick screen and the payout popups scale their sizes by it.
+function quickScale() {
+  let k = 1;
+  if (matchMedia('(pointer: coarse)').matches) k = Math.min(3, Math.max(1, innerWidth / screen.width, 1 / ((window.visualViewport && visualViewport.scale) || 1)));
+  document.documentElement.style.setProperty('--q-k', k.toFixed(2));
+}
+quickScale(); addEventListener('resize', quickScale);
 
 function quickSignIn() { if (window.IS_MOBILE_DEVICE) mobileSignIn(); else signIn(); }
 
