@@ -1658,7 +1658,6 @@ html.quick-mode #payment-modal > div, html.quick-mode #bank-split-modal .modal-b
         Income &amp; Expenses
       </div>
       <div class="header-actions">
-        <button class="pill-btn" id="om-filter-toggle" tabindex="-1" onclick="event.stopPropagation(); toggleForm('other-filter-bar')">⌕ Filter</button>
         <button class="pill-btn" tabindex="-1" onclick="event.stopPropagation(); showFullHistory(1, null)">Full history</button>
         <button class="pill-btn" tabindex="-1">+ Add entry</button>
       </div>
@@ -1702,28 +1701,6 @@ html.quick-mode #payment-modal > div, html.quick-mode #bank-split-modal .modal-b
         <button class="btn btn-ghost" onclick="toggleForm('other-form')">Cancel</button>
       </div>
     </div>
-    <div class="add-form" id="other-filter-bar">
-      <div class="form-grid">
-        <div><label>Search</label><input type="text" id="om-filter-text" placeholder="Description…" oninput="applyOtherFilter()" /></div>
-        <div><label>From</label>
-          <div class="date-field">
-            <input type="text" id="om-filter-from" placeholder="MM/DD/YYYY" onchange="applyOtherFilter()" />
-            <button type="button" class="date-pick-btn" onclick="openDatePicker('om-filter-from')" aria-label="Pick date"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg></button>
-            <input type="date" id="om-filter-from-picker" class="date-picker-hidden" onchange="applyDatePicker('om-filter-from'); applyOtherFilter()" tabindex="-1" />
-          </div>
-        </div>
-        <div><label>To</label>
-          <div class="date-field">
-            <input type="text" id="om-filter-to" placeholder="MM/DD/YYYY" onchange="applyOtherFilter()" />
-            <button type="button" class="date-pick-btn" onclick="openDatePicker('om-filter-to')" aria-label="Pick date"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg></button>
-            <input type="date" id="om-filter-to-picker" class="date-picker-hidden" onchange="applyDatePicker('om-filter-to'); applyOtherFilter()" tabindex="-1" />
-          </div>
-        </div>
-      </div>
-      <div class="form-actions">
-        <button class="btn btn-ghost" onclick="clearOtherFilter()">Clear filter</button>
-      </div>
-    </div>
     <div id="other-wrap"><div class="empty-state">No entries yet.</div></div>
   </section>
 
@@ -1735,7 +1712,7 @@ html.quick-mode #payment-modal > div, html.quick-mode #bank-split-modal .modal-b
         Wishlist
       </div>
       <div class="header-actions">
-        <button class="pill-btn" id="wl-filter-toggle" tabindex="-1" onclick="event.stopPropagation(); toggleForm('wishlist-filter-bar')">⌕ Filter</button>
+        <button class="pill-btn" id="wl-sort-toggle" tabindex="-1" onclick="event.stopPropagation(); toggleForm('wishlist-sort-bar')">⇅ Sort</button>
         <button class="pill-btn" tabindex="-1">+ Add item</button>
       </div>
     </div>
@@ -1757,20 +1734,16 @@ html.quick-mode #payment-modal > div, html.quick-mode #bank-split-modal .modal-b
         <button class="btn btn-ghost" onclick="toggleForm('wishlist-form')">Cancel</button>
       </div>
     </div>
-    <div class="add-form" id="wishlist-filter-bar">
+    <div class="add-form" id="wishlist-sort-bar">
       <div class="form-grid">
-        <div><label>Search</label><input type="text" id="wl-filter-text" placeholder="Title or description…" oninput="applyWishlistFilter()" /></div>
         <div><label>Sort by</label>
-          <select id="wl-sort" onchange="applyWishlistFilter()">
+          <select id="wl-sort" onchange="applyWishlistSort()">
             <option value="date_desc">Recently added</option>
             <option value="price_asc">Price: Low → High</option>
             <option value="price_desc">Price: High → Low</option>
             <option value="title_asc">Title: A → Z</option>
           </select>
         </div>
-      </div>
-      <div class="form-actions">
-        <button class="btn btn-ghost" onclick="clearWishlistFilter()">Clear filter</button>
       </div>
     </div>
     <div id="wishlist-wrap"><div class="empty-state">No items yet.</div></div>
@@ -4257,33 +4230,6 @@ function badDate() { alert('Enter a valid date, like 5/26 or 5/26/2026.'); }
 function badPeriod() { alert('Enter both pay period dates, like 5/26/2026.'); }
 function periodOrder() { alert("The pay period can't end before it starts."); }
 
-// ── Shared list filter/sort helpers ─────────────────────────
-// Case-insensitive substring match across one or more fields; a blank query always matches.
-function matchesText(query, ...fields) {
-  const q = (query || '').trim().toLowerCase();
-  if (!q) return true;
-  return fields.some(f => (f || '').toString().toLowerCase().includes(q));
-}
-// Compares a 'YYYY-MM-DD' (or ISO datetime, which sorts the same way) date
-// string against an optional from/to range, both 'YYYY-MM-DD'. Blank bounds are open-ended.
-function inDateRange(dateStr, from, to) {
-  if (!from && !to) return true;
-  if (!dateStr) return false;
-  const d = dateStr.slice(0, 10);
-  if (from && d < from) return false;
-  if (to && d > to) return false;
-  return true;
-}
-// Reads a typed filter date field as ISO, but — unlike parseFlexibleDate,
-// which defaults a blank to today for "add entry" forms — leaves a blank
-// filter field as '' (an open-ended bound), since an empty From/To in a
-// filter should mean "no limit," not "today only."
-function filterDateVal(id) {
-  const el = document.getElementById(id);
-  const v = el ? el.value.trim() : '';
-  return v ? (parseDateStrict(v) || '') : '';
-}
-
 // Converts stored ISO date back to a typeable M/D/YYYY string for edit fields.
 function isoToDisplay(iso) {
   if (!iso) return '';
@@ -4830,31 +4776,11 @@ function reopenPanel(clientName) {
   if (p) p.classList.add('open');
 }
 
-let omFilterText = '', omFilterFrom = '', omFilterTo = '';
-
-function applyOtherFilter() {
-  omFilterText = document.getElementById('om-filter-text').value;
-  omFilterFrom = filterDateVal('om-filter-from');
-  omFilterTo   = filterDateVal('om-filter-to');
-  document.getElementById('om-filter-toggle').classList.toggle('filter-active', !!(omFilterText.trim() || omFilterFrom || omFilterTo));
-  renderOtherMoney();
-}
-
-function clearOtherFilter() {
-  document.getElementById('om-filter-text').value = '';
-  document.getElementById('om-filter-from').value = '';
-  document.getElementById('om-filter-to').value = '';
-  applyOtherFilter();
-}
-
 function renderOtherMoney() {
-  const filtered = otherMoney.filter(e => matchesText(omFilterText, e.desc) && inDateRange(e.date, omFilterFrom, omFilterTo));
-  const omSorted = [...filtered].sort((a,b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id));
+  const omSorted = [...otherMoney].sort((a,b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id));
   const omWrap = document.getElementById('other-wrap');
   if (!omSorted.length) {
-    omWrap.innerHTML = otherMoney.length
-      ? '<div class="empty-state">No entries match your filter.</div>'
-      : '<div class="empty-state">No entries yet.</div>';
+    omWrap.innerHTML = '<div class="empty-state">No entries yet.</div>';
   } else {
     omWrap.innerHTML = `<div class="table-wrap"><table>
       <thead><tr><th>Date</th><th>Description</th><th>Amount</th><th>Category</th><th>Method</th><th style="text-align:right">Actions</th></tr></thead>
@@ -8320,19 +8246,12 @@ function normalizeUrl(url) {
   return /^https?:\/\//i.test(url) ? url : 'https://' + url;
 }
 
-let wlFilterText = '', wlSort = 'date_desc';
+let wlSort = 'date_desc';
 
-function applyWishlistFilter() {
-  wlFilterText = document.getElementById('wl-filter-text').value;
+function applyWishlistSort() {
   wlSort = document.getElementById('wl-sort').value;
-  document.getElementById('wl-filter-toggle').classList.toggle('filter-active', !!(wlFilterText.trim() || wlSort !== 'date_desc'));
+  document.getElementById('wl-sort-toggle').classList.toggle('filter-active', wlSort !== 'date_desc');
   renderWishlist();
-}
-
-function clearWishlistFilter() {
-  document.getElementById('wl-filter-text').value = '';
-  document.getElementById('wl-sort').value = 'date_desc';
-  applyWishlistFilter();
 }
 
 const WL_SORTERS = {
@@ -8345,12 +8264,9 @@ const WL_SORTERS = {
 function renderWishlist() {
   const wrap = document.getElementById('wishlist-wrap');
   if (!wrap) return;
-  const filtered = wishlist.filter(w => matchesText(wlFilterText, w.title, w.desc));
-  const sorted = [...filtered].sort(WL_SORTERS[wlSort] || WL_SORTERS.date_desc);
+  const sorted = [...wishlist].sort(WL_SORTERS[wlSort] || WL_SORTERS.date_desc);
   if (!sorted.length) {
-    wrap.innerHTML = wishlist.length
-      ? '<div class="empty-state">No items match your filter.</div>'
-      : '<div class="empty-state">No items yet.</div>';
+    wrap.innerHTML = '<div class="empty-state">No items yet.</div>';
     return;
   }
   wrap.innerHTML = `<div class="table-wrap"><table>
@@ -9728,12 +9644,6 @@ function renderRpChecks() {
   `;
 }
 
-function rpSetHistoryFilter(val) {
-  rpHistoryFilter = val === 'all' ? 'all' : (val === 'null' ? null : val);
-  rpHistoryPage = 1;
-  renderRpHistory();
-}
-
 function renderRpHistory() {
   const historyLog = rpData.historyLog || [];
   const panel = document.getElementById('rp-panel-history');
@@ -9749,11 +9659,6 @@ function renderRpHistory() {
         <div class="section-title"><svg viewBox="0 0 24 24"><path d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>History</div>
         <div class="header-actions">
           <span style="font-family:'JetBrains Mono',monospace;font-size:11px;color:var(--text-faint)">${list.length} entr${list.length===1?'y':'ies'}</span>
-          <select id="rp-history-filter" onchange="rpSetHistoryFilter(this.value)" style="width:auto;padding:5px 8px;font-size:11px">
-            <option value="all"${rpHistoryFilter==='all'?' selected':''}>All entries</option>
-            ${JOBS.map(j => `<option value="${j.id}"${rpHistoryFilter===j.id?' selected':''}>${j.label}</option>`).join('')}
-            <option value="null"${rpHistoryFilter===null?' selected':''}>Income &amp; Expenses</option>
-          </select>
         </div>
       </div>
       ${!entries.length ? '<div class="empty-state">No entries.</div>' : entries.map(rpHistoryEntryHTML).join('')}
