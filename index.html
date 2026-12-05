@@ -1516,6 +1516,10 @@ html.quick-mode #quick-app { display: flex; flex-direction: column; position: fi
 .q-msg { position: fixed; left: 50%; top: 45%; transform: translate(-50%, -50%); z-index: 6500; opacity: 0; pointer-events: none; padding: calc(18px * var(--q-k, 1)) calc(26px * var(--q-k, 1)); border-radius: var(--radius-lg); background: var(--surface); border: 1px solid var(--border); font-family: 'Syne', sans-serif; font-size: calc(20px * var(--q-k, 1)); font-weight: 600; text-align: center; white-space: nowrap; }
 /* the app's own payout popups (Bank/Cash, account split), scaled the same way */
 html.quick-mode #payment-modal > div, html.quick-mode #bank-split-modal .modal-box { zoom: var(--q-k, 1); }
+/* every popup (Job Admin, Manage users' jobs, bank accounts, payout popups...) scales with --q-k too; heights are divided by it so they still fit the screen */
+.modal-box { zoom: var(--q-k, 1); max-height: calc(88vh / var(--q-k, 1)); }
+.admin-users-list { max-height: calc(54vh / var(--q-k, 1)); }
+.bs-list { max-height: calc(40vh / var(--q-k, 1)); }
 </style>
 </head>
 <body>
