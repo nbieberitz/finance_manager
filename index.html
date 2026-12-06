@@ -680,7 +680,7 @@ tr:hover td { background: var(--surface2); }
 .history-action { color: var(--text-muted); flex: 1; line-height: 1.5; }
 .history-time { font-family: 'JetBrains Mono', monospace; font-size: 10px; color: var(--text-faint); white-space: nowrap; margin-top: 3px; }
 
-#history-body, #job-history-body, #it-history-body { max-height: 340px; overflow-y: auto; animation: formReveal 0.3s var(--ease); }
+#history-body { max-height: 340px; overflow-y: auto; animation: formReveal 0.3s var(--ease); }
 
 .divider {
   height: 1px;
@@ -1658,7 +1658,6 @@ html.quick-mode #payment-modal > div, html.quick-mode #bank-split-modal .modal-b
         Income &amp; Expenses
       </div>
       <div class="header-actions">
-        <button class="pill-btn" tabindex="-1" onclick="event.stopPropagation(); showFullHistory(1, null)">Full history</button>
         <button class="pill-btn" tabindex="-1">+ Add entry</button>
       </div>
     </div>
@@ -1872,22 +1871,6 @@ html.quick-mode #payment-modal > div, html.quick-mode #bank-split-modal .modal-b
     </div>
   </section>
 
-  <!-- Job History -->
-  <section>
-    <div class="section-header" onclick="toggleSection('job-history-body')">
-      <div class="section-title">
-        <svg viewBox="0 0 24 24"><path d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
-        History
-      </div>
-      <div class="header-actions">
-        <button class="pill-btn danger" tabindex="-1" onclick="event.stopPropagation(); clearJobHistory(currentJobId)">Clear</button>
-      </div>
-    </div>
-    <div id="job-history-body">
-      <div id="job-history-wrap"><div class="empty-state">No history yet.</div></div>
-    </div>
-  </section>
-
 </div>
 
 <div class="container" id="ca-it-view" style="display:none">
@@ -1973,22 +1956,6 @@ html.quick-mode #payment-modal > div, html.quick-mode #bank-split-modal .modal-b
     </div>
     <div id="it-cashed-body" style="display:none">
       <div id="it-cashed-wrap"><div class="empty-state">No cashed checks yet — mark one cashed and it moves here.</div></div>
-    </div>
-  </section>
-
-  <!-- IT History -->
-  <section>
-    <div class="section-header" onclick="toggleSection('it-history-body')">
-      <div class="section-title">
-        <svg viewBox="0 0 24 24"><path d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
-        History
-      </div>
-      <div class="header-actions">
-        <button class="pill-btn danger" tabindex="-1" onclick="event.stopPropagation(); clearJobHistory('ca_it')">Clear</button>
-      </div>
-    </div>
-    <div id="it-history-body">
-      <div id="it-history-wrap"><div class="empty-state">No history yet.</div></div>
     </div>
   </section>
 
@@ -2394,6 +2361,14 @@ html.quick-mode #payment-modal > div, html.quick-mode #bank-split-modal .modal-b
       <div id="fh-title" style="font-family:'Syne',sans-serif;font-size:12px;font-weight:500;letter-spacing:0.06em;color:var(--text-muted);text-transform:uppercase">Full History</div>
       <button class="pill-btn" onclick="closeFullHistory()">✕ Close</button>
     </div>
+    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 1.25rem;border-bottom:1px solid var(--border);background:var(--surface2);">
+      <span id="fh-count" style="font-family:'JetBrains Mono',monospace;font-size:11px;color:var(--text-faint)"></span>
+      <span style="margin-left:auto;display:flex;align-items:center;gap:6px;">
+        <label for="fh-goto" style="font-family:'JetBrains Mono',monospace;font-size:11px;color:var(--text-faint)">Go to page</label>
+        <input id="fh-goto" type="number" min="1" inputmode="numeric" style="width:84px;font-size:12px;padding:5px 8px" onkeydown="if(event.key==='Enter')fhGoToPage()">
+        <button class="pill-btn" onclick="fhGoToPage()">Go</button>
+      </span>
+    </div>
     <div id="fh-entries" style="max-height:70vh;overflow-y:auto;"></div>
     <div style="display:flex;align-items:center;justify-content:space-between;padding:10px 1.25rem;border-top:1px solid var(--border);background:var(--surface2);">
       <button class="pill-btn" id="fh-prev" onclick="showFullHistory(fullHistoryPage-1)">← Prev</button>
@@ -2709,7 +2684,7 @@ html.quick-mode #payment-modal > div, html.quick-mode #bank-split-modal .modal-b
         <svg viewBox="0 0 24 24"><path d="M6 2l-3 4v14a2 2 0 002 2h14a2 2 0 002-2V6l-3-4z"/><line x1="3" y1="6" x2="21" y2="6"/><path d="M16 10a4 4 0 01-8 0"/></svg>
         My Wishlist
       </button>
-      <button class="m-home-btn c-teal" onclick="mShowPage('history')">
+      <button class="m-home-btn c-teal" onclick="mOpenHistory()">
         <svg viewBox="0 0 24 24"><path d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
         All History
       </button>
@@ -2821,7 +2796,8 @@ function loadFromFirestore() {
 
   detachListeners();
 
-  historyLog = []; lastHistoryDoc = null; allHistoryLoaded = false;
+  historyLog = []; historyTotal = null; historyReady = false; historyLoadError = false; fhPageEntries = []; historyVersion++;
+  mHistoryLoaded = false; mHistoryEntries = [];
   pendingHistoryEntries = [];
 
   // Track first fire of all listeners before doing initial render
@@ -2831,7 +2807,7 @@ function loadFromFirestore() {
   async function checkReady() {
     if (initialRenderDone || !Object.values(ready).every(Boolean)) return;
     initialRenderDone = true;
-    await loadMoreHistory();
+    await startHistory(overlay);
     if (overlay) overlay.style.display = 'none';
     render();
     await processRecurringRules();
@@ -3215,7 +3191,8 @@ function resetLocalState() {
   saveCycleOpen = false; saveRerun = false;
   clients = []; lawnEvents = []; otherMoney = []; wishlist = [];
   pockets = []; pocketRules = []; recurringRules = []; odometerLog = [];
-  historyLog = []; lastHistoryDoc = null; allHistoryLoaded = false;
+  historyLog = []; historyTotal = null; historyReady = false; historyLoadError = false; fhPageEntries = []; historyVersion++;
+  mHistoryLoaded = false; mHistoryEntries = [];
   balances = { bank: 0, cash: 0 };
   bankAccountsRaw = {}; bankSplitLastAcct = null; bankSpots = {}; dashSession = null; dashLoaded = false;
   lastBankCompare = ''; jobEarnPercent = {};
@@ -3242,20 +3219,6 @@ document.addEventListener('visibilitychange', () => {
 window.addEventListener('pagehide', () => {
   if (currentUser && !testMode && hasUnsavedChanges()) runSave();
 });
-
-async function loadMoreHistory() {
-  if (allHistoryLoaded || testMode) return;
-  let query = historyCol().orderBy('ts', 'desc').limit(50);
-  if (lastHistoryDoc) query = query.startAfter(lastHistoryDoc);
-  const snap = await query.get();
-  if (snap.empty || snap.docs.length < 50) allHistoryLoaded = true;
-  if (!snap.empty) {
-    lastHistoryDoc = snap.docs[snap.docs.length - 1];
-    snap.docs.forEach(d => historyLog.push(d.data()));
-    historyLog.sort((a, b) => b.ts.localeCompare(a.ts));
-  }
-  renderAllHistory();
-}
 
 // One pass over everything pending. Throws on any failure WITHOUT forgetting
 // what it couldn't confirm, so runSave() can retry it.
@@ -3345,16 +3308,8 @@ async function saveToFirestore() {
   await step('users/' + currentUser.uid + '/recurring', () => upsertItems('recurring', pendingRecurringWrites, () => recurringRules));
   await step('users/' + currentUser.uid + '/odometer', () => upsertItems('odometer', pendingOdometerWrites, () => odometerLog));
 
-  // History entries
-  await step('users/' + currentUser.uid + '/history', async () => {
-    while (pendingHistoryEntries.length > 0) {
-      const chunk = pendingHistoryEntries.slice(0, 50);
-      const batch = db.batch();
-      chunk.forEach(entry => batch.set(hc.doc(entry.id), entry));
-      await withTimeout(batch.commit());
-      pendingHistoryEntries = pendingHistoryEntries.filter(e => !chunk.includes(e));
-    }
-  });
+  // History entries: saved together with their position numbers and the exact total (see writePendingHistory)
+  await step('users/' + currentUser.uid + '/history', writePendingHistory);
 
   if (denied.length) throw denied[0];
 }
@@ -3881,7 +3836,6 @@ function openJob(id) {
   document.getElementById('job-view').style.display = 'block';
   renderClients();
   renderPaidEvents();
-  renderJobHistory();
   window.scrollTo(0, 0);
 }
 
@@ -4007,8 +3961,6 @@ function getEntryJob(h) {
 }
 
 let pendingHistoryEntries = []; // new entries not yet written to Firestore
-let lastHistoryDoc        = null;  // Firestore pagination cursor
-let allHistoryLoaded      = false; // true when no more entries on server
 
 // Pending subcollection writes/deletes (only changed records get written)
 let pendingClientWrites  = new Set();
@@ -4027,6 +3979,270 @@ let pendingRecurringWrites  = new Set();
 let pendingRecurringDeletes = new Set();
 
 function historyCol() { return db.collection('users').doc(currentUser.uid).collection('history'); }
+
+/*HISTORY-CORE-START*/
+// ══════════════════════════════════════════════════════════
+// HISTORY: exact count, numbered lines, page-by-page loading
+//
+// Every saved history line carries a position number, seq (1 = oldest).
+// The exact number of saved lines is kept on one small document,
+// history/_meta, so nothing ever has to count the lines again.
+//  - Adding lines raises the total (in the same transaction that numbers them).
+//  - Deleting lines lowers the total and moves the numbers of every newer
+//    line down by one, so each page is exactly 50 lines.
+//  - "Page 7" is therefore just lines (total-300) down to (total-349): one
+//    small query by number, with no need to load pages 1-6 first.
+// numberAllHistory() is the one-time count: it goes through every line once.
+// It only runs on load if the numbering is missing or does not add up.
+// ══════════════════════════════════════════════════════════
+const HISTORY_PAGE_SIZE = 50;
+let historyTotal = null;      // exact number of SAVED lines (from history/_meta); null = not known yet
+let historyReady = false;     // true once every saved line is numbered and historyTotal can be trusted
+let historyLoadError = false;
+let historyVersion = 0;       // goes up whenever a line is added, deleted or the list is cleared
+let historyChain = Promise.resolve();
+
+function historyMetaRef() { return historyCol().doc('_meta'); }
+
+// Saving, deleting and repairing history run one at a time, so a delete (which renumbers) never overlaps a save.
+function withHistoryLock(fn) {
+  const run = historyChain.then(() => fn());
+  historyChain = run.catch(() => {});
+  return run;
+}
+
+// Exact number of history lines, counting any that are not saved yet. null = not known yet.
+function historyCount() {
+  if (testMode) return historyLog.length;
+  return historyTotal === null ? null : historyTotal + pendingHistoryEntries.length;
+}
+function historyCountLabel(n) { return n + (n === 1 ? ' entry' : ' entries'); }
+
+// A line can be in the home list, or only on the page open in the Full History window.
+function findHistoryEntry(id) {
+  return historyLog.find(h => h.id === id) || fhPageEntries.find(h => h.id === id);
+}
+
+// Newest saved lines (for the home History box) plus any lines not saved yet.
+function mergeHistoryTop(saved) {
+  const have = new Set(saved.map(h => h.id));
+  const unsaved = pendingHistoryEntries.filter(h => !have.has(h.id)).reverse();
+  historyLog = [...unsaved, ...saved].sort((a, b) => b.ts.localeCompare(a.ts));
+}
+async function refreshHistoryTop() {
+  if (!currentUser || testMode) return;
+  const snap = await historyCol().orderBy('ts', 'desc').limit(HISTORY_PAGE_SIZE).get();
+  mergeHistoryTop(snap.docs.map(d => d.data()));
+}
+
+// The one-time count: goes through every saved line, oldest first, writes its
+// position number, and saves the exact total. Lines that already have the
+// right number are left alone, so running it again is safe.
+async function numberAllHistory(overlay) {
+  const label = overlay ? overlay.querySelector('.loading-text') : null;
+  const before = label ? label.textContent : '';
+  if (label) label.textContent = 'NUMBERING HISTORY (ONE-TIME)…';
+  try {
+    const snap = await historyCol().orderBy('ts', 'asc').get();
+    let batch = db.batch(), inBatch = 0;
+    for (let i = 0; i < snap.docs.length; i++) {
+      if (snap.docs[i].data().seq !== i + 1) { batch.update(snap.docs[i].ref, { seq: i + 1 }); inBatch++; }
+      if (inBatch >= 400) { await withTimeout(batch.commit()); batch = db.batch(); inBatch = 0; }
+    }
+    if (inBatch) await withTimeout(batch.commit());
+    await withTimeout(historyMetaRef().set({ count: snap.docs.length, numbered: true }));
+    historyTotal = snap.docs.length;
+  } finally {
+    if (label) label.textContent = before;
+  }
+}
+
+// Loads the newest lines for the home History box and checks the numbering.
+// Normal load: the 50 newest lines + the saved total + the highest-numbered line.
+// Only if the numbering is missing or does not add up does it go through every line.
+async function loadHistoryTop(overlay) {
+  if (!currentUser || testMode) return;
+  const hc = historyCol();
+  const [snap, metaSnap, topSnap] = await Promise.all([
+    hc.orderBy('ts', 'desc').limit(HISTORY_PAGE_SIZE).get(),
+    historyMetaRef().get({ source: 'server' }),
+    hc.orderBy('seq', 'desc').limit(1).get()
+  ]);
+  let saved = snap.docs.map(d => d.data());
+  const meta = metaSnap.exists ? metaSnap.data() : null;
+  let ok = !!meta && meta.numbered === true && Number.isInteger(meta.count);
+  if (ok) {
+    const seqs = saved.map(h => h.seq);
+    const top = topSnap.empty ? 0 : topSnap.docs[0].data().seq;
+    ok = seqs.every(Number.isInteger) && new Set(seqs).size === seqs.length && top === meta.count && (meta.count > 0 || saved.length === 0);
+  }
+  if (ok) {
+    historyTotal = meta.count;
+  } else {
+    await numberAllHistory(overlay);
+    const again = await hc.orderBy('ts', 'desc').limit(HISTORY_PAGE_SIZE).get();
+    saved = again.docs.map(d => d.data());
+  }
+  mergeHistoryTop(saved);
+  historyReady = true;
+  historyLoadError = false;
+}
+
+async function startHistory(overlay) {
+  try {
+    await loadHistoryTop(overlay);
+  } catch (e) {
+    console.error('Could not load history:', e);
+    historyLoadError = true;
+    toast('Could not load history. Tap the History box to try again.');
+  }
+}
+
+// Makes sure the numbering has been checked (does nothing once it has).
+async function readyInsideLock() {
+  if (testMode || historyReady) return;
+  await loadHistoryTop();
+}
+function ensureHistoryReady() {
+  if (testMode || historyReady) return Promise.resolve();
+  return withHistoryLock(readyInsideLock);
+}
+async function retryHistoryLoad() {
+  try { await ensureHistoryReady(); toast('History loaded ✓'); }
+  catch (e) { console.error('Could not load history:', e); toast('History still will not load. Check your connection.'); }
+  renderAllHistory();
+}
+
+// Rebuilds all the numbers from scratch. Only used if a page does not add up.
+function repairHistoryNumbering() {
+  return withHistoryLock(async () => {
+    historyReady = false;
+    await numberAllHistory();
+    await refreshHistoryTop();
+    historyReady = true;
+  });
+}
+
+// One page of history, newest first. Lines not saved yet come first, then the
+// saved lines for this page, fetched by position number only (never pages 1..N-1).
+async function fetchHistoryPage(page, attempt = 0) {
+  if (testMode || !currentUser) {
+    const total = historyLog.length;
+    const pages = Math.max(1, Math.ceil(total / HISTORY_PAGE_SIZE));
+    const p = Math.max(1, Math.min(page, pages));
+    return { page: p, pages, total, entries: historyLog.slice((p - 1) * HISTORY_PAGE_SIZE, p * HISTORY_PAGE_SIZE) };
+  }
+  await ensureHistoryReady();
+  const unsaved = pendingHistoryEntries.slice().reverse();     // newest first
+  const k = unsaved.length, saved = historyTotal, total = saved + k;
+  const pages = Math.max(1, Math.ceil(total / HISTORY_PAGE_SIZE));
+  const p = Math.max(1, Math.min(page, pages));
+  const first = (p - 1) * HISTORY_PAGE_SIZE + 1, last = Math.min(p * HISTORY_PAGE_SIZE, total);
+  const entries = unsaved.slice(first - 1, Math.min(last, k));
+  if (last > k) {
+    const s1 = Math.max(first, k + 1) - k, s2 = last - k;      // which saved lines (1 = newest)
+    const hi = saved - s1 + 1, lo = saved - s2 + 1;            // their position numbers
+    const snap = await historyCol().where('seq', '>=', lo).where('seq', '<=', hi).orderBy('seq', 'desc').get();
+    const docs = snap.docs.map(d => d.data());
+    if (docs.length !== hi - lo + 1 || docs.some((h, i) => h.seq !== hi - i)) {
+      // The numbers do not match what is saved. First let any save/delete in progress finish; if it still does not match, rebuild the numbers.
+      if (attempt >= 2) throw new Error('History numbering does not match the saved lines');
+      if (attempt === 1) await repairHistoryNumbering(); else await withHistoryLock(async () => {});
+      return fetchHistoryPage(page, attempt + 1);
+    }
+    entries.push(...docs);
+  }
+  return { page: p, pages, total, entries };
+}
+
+// Saves queued lines. Each batch of lines gets its position numbers and the saved
+// total goes up in the same transaction, so the two can never disagree.
+function writePendingHistory() {
+  return withHistoryLock(async () => {
+    const hc = historyCol();
+    while (pendingHistoryEntries.length > 0) {
+      const chunk = pendingHistoryEntries.slice(0, 100);
+      try {
+        await readyInsideLock();
+        historyTotal = await withTimeout(db.runTransaction(async tx => {
+          const metaSnap = await tx.get(historyMetaRef());
+          const existing = await Promise.all(chunk.map(e => tx.get(hc.doc(e.id))));
+          const meta = metaSnap.exists ? metaSnap.data() : null;
+          if (!meta || meta.numbered !== true || !Number.isInteger(meta.count)) {
+            const err = new Error('History numbering is not finished'); err.code = 'history-not-numbered'; throw err;
+          }
+          let n = meta.count;
+          chunk.forEach((entry, i) => {
+            const prior = existing[i];
+            if (prior.exists) {                       // saved by an earlier attempt: keep its number, do not count it again
+              const seq = prior.data().seq;
+              tx.set(prior.ref, Number.isInteger(seq) ? { ...entry, seq } : { ...entry });
+            } else {
+              n += 1;
+              tx.set(hc.doc(entry.id), { ...entry, seq: n });
+            }
+          });
+          tx.set(historyMetaRef(), { count: n, numbered: true });
+          return n;
+        }));
+      } catch (e) {
+        if (e && e.code === 'history-not-numbered') historyReady = false;
+        if (!e || e.code !== 'permission-denied') throw e;
+        // Firestore rules refuse the numbering fields: still save the lines themselves so nothing is lost.
+        console.error('Could not number history lines (check Firestore rules). Saving them without numbers:', e);
+        historyReady = false;
+        const batch = db.batch();
+        chunk.forEach(entry => batch.set(hc.doc(entry.id), entry));
+        await withTimeout(batch.commit());
+      }
+      pendingHistoryEntries = pendingHistoryEntries.filter(e => !chunk.includes(e));
+    }
+  });
+}
+
+// Deletes saved lines, lowers the saved total, and moves every newer line's
+// number down so pages stay exactly 50 lines each. If it is interrupted,
+// historyReady stays false and the next load re-checks (and repairs) the numbering.
+function removeHistoryDocs(ids) {
+  return withHistoryLock(async () => {
+    if (!currentUser || testMode || !ids.length) return;
+    await readyInsideLock();
+    const hc = historyCol();
+    const snaps = await Promise.all(ids.map(id => hc.doc(id).get()));
+    const gone = snaps.filter(s => s.exists);
+    if (!gone.length) return;
+    const seqs = gone.map(s => s.data().seq).filter(Number.isInteger).sort((a, b) => a - b);
+    historyReady = false;
+    const batch = db.batch();
+    gone.forEach(s => batch.delete(s.ref));
+    batch.set(historyMetaRef(), { count: firebase.firestore.FieldValue.increment(-gone.length), numbered: true }, { merge: true });
+    await withTimeout(batch.commit());
+    historyTotal = Math.max(0, historyTotal - gone.length);
+    if (seqs.length !== gone.length) return;          // a line without a number: the next load renumbers everything
+    const newer = await hc.where('seq', '>', seqs[0]).orderBy('seq', 'asc').get();
+    let b = db.batch(), n = 0;
+    for (const d of newer.docs) {
+      const s = d.data().seq, shift = seqs.filter(x => x < s).length;
+      if (shift) { b.update(d.ref, { seq: s - shift }); n++; }
+      if (n >= 400) { await withTimeout(b.commit()); b = db.batch(); n = 0; }
+    }
+    if (n) await withTimeout(b.commit());
+    historyReady = true;
+  });
+}
+
+// Removes one line everywhere: home list, open window, save queue and Firestore.
+async function dropHistoryLine(id) {
+  historyLog = historyLog.filter(h => h.id !== id);
+  fhPageEntries = fhPageEntries.filter(h => h.id !== id);
+  historyVersion++;
+  const wasQueued = pendingHistoryEntries.some(h => h.id === id);
+  pendingHistoryEntries = pendingHistoryEntries.filter(h => h.id !== id);   // a queued line must never be written after deleting it
+  if (wasQueued || !currentUser || testMode) return;
+  await removeHistoryDocs([id]);
+  await refreshHistoryTop();
+}
+/*HISTORY-CORE-END*/
 
 // ── Test Mode ─────────────────────────────────────────────
 // Pure in-memory sandbox: all state is deep-copied, real Firestore listeners
@@ -4060,7 +4276,6 @@ async function enterTestMode() {
     recurringRules:   JSON.parse(JSON.stringify(recurringRules)),
     historyLog:       JSON.parse(JSON.stringify(historyLog)),
     lastNetCash:      lastNetCash,
-    allHistoryLoaded: allHistoryLoaded,
   };
 
   // Detach real-time Firestore listeners — all writes are now blocked
@@ -4087,7 +4302,6 @@ function exitTestMode() {
   recurringRules   = testModeSnapshot.recurringRules || [];
   historyLog       = testModeSnapshot.historyLog;
   lastNetCash      = testModeSnapshot.lastNetCash;
-  allHistoryLoaded = testModeSnapshot.allHistoryLoaded;
   // Test mode records its fake adds/deletes in the pending lists too. If those
   // survived, the next real save would delete the matching REAL documents.
   clearAllPending();
@@ -4263,6 +4477,7 @@ function logHistory(type, message, extra = {}) {
   const entry = { id: extra.id || ('h' + Date.now() + '_' + (historySeq++ % 1000)), type, message, ts: new Date().toISOString(), ...extra };
   historyLog.unshift(entry);
   pendingHistoryEntries.push(entry);
+  historyVersion++;
 }
 
 // Bank / cash totals are fully derived from the ledger — paid events and
@@ -5063,81 +5278,98 @@ function renderPaidEvents() {
 
 function renderHistory() {
   const wrap = document.getElementById('history-wrap');
+  if (!wrap) return;
   if (!historyLog.length) {
-    wrap.innerHTML = allHistoryLoaded
-      ? '<div class="empty-state">No history yet.</div>'
-      : '<div class="empty-state" style="cursor:pointer" onclick="loadMoreHistory()">Loading history…</div>';
+    wrap.innerHTML = historyLoadError
+      ? '<div class="empty-state" style="cursor:pointer" onclick="retryHistoryLoad()">Could not load history. Tap to try again.</div>'
+      : '<div class="empty-state">No history yet.</div>';
     return;
   }
   wrap.innerHTML = historyLog.slice(0, 30).map(historyEntryHTML).join('');
-  const extras = [];
-  if (historyLog.length > 30) extras.push(`<button class="pill-btn" onclick="showFullHistory(1, 'all')">Full history — ${historyLog.length}${allHistoryLoaded?'':'+' } entries</button>`);
-  if (!allHistoryLoaded) extras.push(`<button class="pill-btn" onclick="loadMoreHistory()">Load more…</button>`);
-  if (extras.length) wrap.innerHTML += `<div style="padding:10px 1.25rem;border-top:1px solid var(--border);text-align:center;display:flex;gap:8px;justify-content:center">${extras.join('')}</div>`;
-}
-
-function renderJobHistory() {
-  const wrap = document.getElementById('job-history-wrap');
-  if (!wrap || !currentJobId) return;
-  const filtered = historyLog.filter(h => getEntryJob(h) === currentJobId);
-  if (!filtered.length) {
-    wrap.innerHTML = allHistoryLoaded
-      ? '<div class="empty-state">No history yet.</div>'
-      : '<div class="empty-state" style="cursor:pointer" onclick="loadMoreHistory()">Loading history…</div>';
-    return;
+  const n = historyCount();
+  if (n === null || n > 30) {
+    wrap.innerHTML += `<div style="padding:10px 1.25rem;border-top:1px solid var(--border);text-align:center"><button class="pill-btn" onclick="openFullHistory()">Full history${n === null ? '' : ' — ' + historyCountLabel(n)}</button></div>`;
   }
-  wrap.innerHTML = filtered.slice(0, 30).map(historyEntryHTML).join('');
-  const extras = [];
-  if (filtered.length > 30) extras.push(`<button class="pill-btn" onclick="showFullHistory(1, '${currentJobId}')">Full history — ${filtered.length}${allHistoryLoaded?'':'+' } entries</button>`);
-  if (!allHistoryLoaded) extras.push(`<button class="pill-btn" onclick="loadMoreHistory()">Load more…</button>`);
-  if (extras.length) wrap.innerHTML += `<div style="padding:10px 1.25rem;border-top:1px solid var(--border);text-align:center;display:flex;gap:8px;justify-content:center">${extras.join('')}</div>`;
 }
 
-// Refreshes whichever history view(s) are relevant, and keeps the full
-// history modal in sync with whatever it's currently showing.
 function renderAllHistory() {
   renderHistory();
-  if (currentJobId && currentJobId !== 'ca_it' && getJob(currentJobId).kind !== 'periodic_income') renderJobHistory();
-  if (currentJobId === 'ca_it') renderItHistory();
-  if (currentJobId && currentJobId !== 'ca_it' && getJob(currentJobId).kind === 'periodic_income') renderGenericJobHistory(currentJobId);
   const modal = document.getElementById('full-history-modal');
-  if (modal && modal.style.display !== 'none') showFullHistory(fullHistoryPage);
+  if (modal && modal.style.display !== 'none') {
+    // A line was added or deleted since this page was loaded: load it again. Otherwise just redraw what is already here.
+    if (fhShownVersion !== historyVersion) showFullHistory(fullHistoryPage);
+    else renderFullHistoryRows();
+  }
 }
 
-let fullHistoryPage = 1;
-const FH_PAGE_SIZE = 50;
-let fhJobFilter; // undefined = not yet set; 'all' = every entry; null = income/expenses (job:null); job id = scoped to that job
+let fullHistoryPage = 1, fhPages = 1, fhTotal = 0;
+let fhPageEntries = [];     // the lines on the page now showing (edit / undo look here for lines that are not in the home list)
+let fhReqId = 0;            // only the newest page request is allowed to draw
+let fhShownVersion = -1;
 
-function showFullHistory(page, jobFilter) {
-  if (jobFilter !== undefined) fhJobFilter = jobFilter; // a fresh open scopes the view to that job/category
-  const jobFiltered = fhJobFilter === 'all' ? historyLog : historyLog.filter(h => getEntryJob(h) === fhJobFilter);
-  const list = jobFiltered;
-  const totalPages = Math.ceil(list.length / FH_PAGE_SIZE);
-  fullHistoryPage = Math.max(1, Math.min(page, Math.max(1, totalPages)));
-  const start = (fullHistoryPage - 1) * FH_PAGE_SIZE;
-  const entries = list.slice(start, start + FH_PAGE_SIZE);
-  const loadMoreBtn = !allHistoryLoaded
-    ? `<button class="pill-btn" style="margin-top:8px" onclick="loadMoreHistory()">Load more from server…</button>` : '';
-  document.getElementById('fh-title').textContent =
-    fhJobFilter === 'all' ? 'Full History — All Jobs'
-    : fhJobFilter === null ? 'Full History — Income & Expenses'
-    : `Full History — ${getJob(fhJobFilter).label}`;
-  document.getElementById('fh-entries').innerHTML = (entries.length
-    ? entries.map(historyEntryHTML).join('')
-    : '<div class="empty-state">No entries.</div>') + loadMoreBtn;
-  document.getElementById('fh-page-info').textContent = `Page ${fullHistoryPage} of ${Math.max(1,totalPages)}`;
-  document.getElementById('fh-prev').disabled = fullHistoryPage <= 1;
-  document.getElementById('fh-next').disabled = fullHistoryPage >= totalPages;
+async function openFullHistory() {
+  fhPageEntries = [];
+  fhShownVersion = historyVersion;
   document.getElementById('full-history-modal').style.display = 'flex';
+  document.getElementById('fh-entries').innerHTML = '<div class="empty-state">Loading…</div>';
+  try {
+    await ensureHistoryReady();
+    if (!testMode && currentUser) {            // pick up lines added from another device
+      const m = await historyMetaRef().get({ source: 'server' });
+      if (m.exists && Number.isInteger(m.data().count)) historyTotal = m.data().count;
+    }
+  } catch (e) { console.error('Could not refresh the history total:', e); }
+  showFullHistory(1);
+}
+
+async function showFullHistory(page) {
+  document.getElementById('full-history-modal').style.display = 'flex';
+  const req = ++fhReqId;
+  fhShownVersion = historyVersion;
+  document.getElementById('fh-page-info').textContent = 'Loading…';
+  try {
+    const res = await fetchHistoryPage(page);
+    if (req !== fhReqId) return;
+    fullHistoryPage = res.page; fhPages = res.pages; fhTotal = res.total; fhPageEntries = res.entries;
+    renderFullHistoryRows();
+  } catch (e) {
+    if (req !== fhReqId) return;
+    console.error('Could not load history page:', e);
+    document.getElementById('fh-entries').innerHTML = '<div class="empty-state" style="cursor:pointer" onclick="showFullHistory(fullHistoryPage)">Could not load this page. Tap to try again.</div>';
+    document.getElementById('fh-page-info').textContent = '';
+  }
+}
+
+function renderFullHistoryRows() {
+  document.getElementById('fh-count').textContent = historyCountLabel(fhTotal);
+  document.getElementById('fh-entries').innerHTML = fhPageEntries.length
+    ? fhPageEntries.map(historyEntryHTML).join('')
+    : '<div class="empty-state">No history yet.</div>';
+  document.getElementById('fh-page-info').textContent = `Page ${fullHistoryPage} of ${fhPages}`;
+  document.getElementById('fh-prev').disabled = fullHistoryPage <= 1;
+  document.getElementById('fh-next').disabled = fullHistoryPage >= fhPages;
+  const goto = document.getElementById('fh-goto');
+  goto.max = fhPages;
+  goto.placeholder = '1–' + fhPages;
+}
+
+function fhGoToPage() {
+  const input = document.getElementById('fh-goto');
+  const n = parseInt(input.value, 10);
+  input.value = '';
+  if (Number.isFinite(n)) showFullHistory(n);
 }
 
 function closeFullHistory() {
+  fhReqId++;                                   // cancel a page that is still loading
   document.getElementById('full-history-modal').style.display = 'none';
 }
 
 function editHistory(id) {
-  const h = historyLog.find(h=>h.id===id);
-  const row = document.getElementById('hrow-'+id);
+  const h = findHistoryEntry(id);
+  if (!h) return;
+  // The Full History window can show the same line as the home list: use the row in the window if it is open.
+  const row = document.querySelector('#fh-entries [id="hrow-' + id + '"]') || document.getElementById('hrow-'+id);
   const dc = {add:'dot-add',paid:'dot-paid',delete:'dot-delete',other:'dot-other',client:'dot-client',pocket:'dot-pocket',recurring:'dot-recurring'}[h.type]||'dot-add';
   const d = new Date(h.ts);
   row.innerHTML = `
@@ -5154,6 +5386,7 @@ async function saveHistory(id) {
   const msg = document.getElementById('hmsg-'+id).value.trim();
   if (!msg) { alert('Message cannot be empty.'); return; }
   historyLog = historyLog.map(h => h.id===id ? {...h, message: msg} : h);
+  fhPageEntries = fhPageEntries.map(h => h.id===id ? {...h, message: msg} : h);
   if (currentUser && !testMode) {
     if (pendingHistoryEntries.some(h => h.id === id)) {
       // Not written to Firestore yet (update() would fail on a missing doc) — edit the queued copy instead.
@@ -5168,49 +5401,35 @@ async function saveHistory(id) {
 
 async function deleteHistory(id) {
   if (!confirm('Delete this log entry?')) return;
-  historyLog = historyLog.filter(h=>h.id!==id);
-  // If it was still queued, drop it from the queue so it can't be written back after deleting.
-  pendingHistoryEntries = pendingHistoryEntries.filter(h => h.id !== id);
-  if (currentUser && !testMode) await trackWrite(() => historyCol().doc(id).delete());
-  renderAllHistory(); toast('Log entry deleted');
+  let ok = true;
+  try {
+    await trackWrite(() => dropHistoryLine(id));
+  } catch (e) {
+    ok = false;
+    console.error('Could not delete the history entry:', e);
+    await refreshHistoryTop().catch(() => {});
+  }
+  renderAllHistory();
+  toast(ok ? 'Log entry deleted' : 'Could not delete that entry. Check your connection.');
 }
 
 async function clearHistory() {
   if (!confirm('Clear ALL history? This includes every job, not just one, and cannot be undone.')) return;
-  historyLog = []; pendingHistoryEntries = []; lastHistoryDoc = null; allHistoryLoaded = true;
+  historyLog = []; pendingHistoryEntries = []; fhPageEntries = []; historyVersion++;
   if (currentUser && !testMode) {
-    await trackWrite(async () => {
+    await trackWrite(() => withHistoryLock(async () => {
       let snap = await historyCol().limit(50).get();
       while (!snap.empty) {
         const batch = db.batch();
         snap.docs.forEach(d => batch.delete(d.ref));
-        await batch.commit();
+        await withTimeout(batch.commit());
         snap = await historyCol().limit(50).get();
       }
-    });
+      await withTimeout(historyMetaRef().set({ count: 0, numbered: true }));
+      historyTotal = 0; historyReady = true;
+    }));
   }
   renderAllHistory(); toast('History cleared');
-}
-
-async function clearJobHistory(jobId) {
-  const job = getJob(jobId);
-  if (!confirm(`Clear all history for ${job.label}? This cannot be undone.`)) return;
-  while (!allHistoryLoaded) await loadMoreHistory(); // make sure nothing on the server is missed
-  const toDelete = historyLog.filter(h => getEntryJob(h) === jobId);
-  if (!toDelete.length) { toast('No history to clear'); return; }
-  const ids = toDelete.map(h => h.id);
-  historyLog = historyLog.filter(h => !ids.includes(h.id));
-  pendingHistoryEntries = pendingHistoryEntries.filter(h => !ids.includes(h.id));
-  if (currentUser && !testMode) {
-    await trackWrite(async () => {
-      for (let i = 0; i < ids.length; i += 50) {
-        const batch = db.batch();
-        ids.slice(i, i + 50).forEach(id => batch.delete(historyCol().doc(id)));
-        await batch.commit();
-      }
-    });
-  }
-  renderAllHistory(); toast(`${ids.length} entries cleared`);
 }
 
 function toggleForm(id) { document.getElementById(id).classList.toggle('open'); }
@@ -5447,7 +5666,7 @@ async function markPaid(id) {
 }
 
 async function undoPaid(hid) {
-  const h = historyLog.find(h=>h.id===hid);
+  const h = findHistoryEntry(hid);
   if (!h) return;
 
   // Single event undo
@@ -5465,8 +5684,7 @@ async function undoPaid(hid) {
     reversePocketAllocations(job, 'payment undone');
     lawnEvents = lawnEvents.map(j=>j.id===h.jobId ? {...j, status:restore, paymentMethod:null, paymentAmount:null, bankSplits:null, pocketAllocations:[], ...(j.status === 'cashed' ? { earnPercent: null } : {})} : j);
     pendingEventWrites.add(h.jobId);
-    historyLog = historyLog.filter(h=>h.id!==hid);
-    if (currentUser) await historyCol().doc(hid).delete().catch(e => console.warn('Could not delete the history entry — the undo itself still goes through:', e));
+    await dropHistoryLine(hid).catch(e => console.warn('Could not delete the history entry — the undo itself still goes through:', e));
     logHistory('add', `Undid payment — ${label} restored to ${restore}`, { job: getEntryJob(h) });
   }
 
@@ -5478,8 +5696,7 @@ async function undoPaid(hid) {
       lawnEvents = lawnEvents.map(j=>j.id===jid ? {...j, status:prev, paymentMethod:null, paymentAmount:null, bankSplits:null, pocketAllocations:[]} : j);
       pendingEventWrites.add(jid);
     });
-    historyLog = historyLog.filter(h=>h.id!==hid);
-    if (currentUser) await historyCol().doc(hid).delete().catch(e => console.warn('Could not delete the history entry — the undo itself still goes through:', e));
+    await dropHistoryLine(hid).catch(e => console.warn('Could not delete the history entry — the undo itself still goes through:', e));
     logHistory('add', `Undid bulk payment — ${h.bulkJobIds.length} events restored`, { job: getEntryJob(h) });
   }
 
@@ -5616,7 +5833,6 @@ function renderItChecks() {
   if (pctInput) pctInput.value = earnPercentFor('ca_it');
   renderItUncashedChecks();
   renderItCashedChecks();
-  renderItHistory();
 }
 
 function renderItUncashedChecks() {
@@ -5667,23 +5883,6 @@ function renderItCashedChecks() {
         </div></td>
       </tr>`).join('')}
     </tbody></table></div>`;
-}
-
-function renderItHistory() {
-  const wrap = document.getElementById('it-history-wrap');
-  if (!wrap) return;
-  const filtered = historyLog.filter(h => getEntryJob(h) === 'ca_it');
-  if (!filtered.length) {
-    wrap.innerHTML = allHistoryLoaded
-      ? '<div class="empty-state">No history yet.</div>'
-      : '<div class="empty-state" style="cursor:pointer" onclick="loadMoreHistory()">Loading history…</div>';
-    return;
-  }
-  wrap.innerHTML = filtered.slice(0, 30).map(historyEntryHTML).join('');
-  const extras = [];
-  if (filtered.length > 30) extras.push(`<button class="pill-btn" onclick="showFullHistory(1,'ca_it')">Full history — ${filtered.length}${allHistoryLoaded ? '' : '+'} entries</button>`);
-  if (!allHistoryLoaded) extras.push(`<button class="pill-btn" onclick="loadMoreHistory()">Load more…</button>`);
-  if (extras.length) wrap.innerHTML += `<div style="padding:10px 1.25rem;border-top:1px solid var(--border);text-align:center;display:flex;gap:8px;justify-content:center">${extras.join('')}</div>`;
 }
 
 async function addItCheck() {
@@ -5857,7 +6056,6 @@ function openGenericJob(id) {
   buildGenericJobShell(id);
   renderGenericJobOpen(id);
   renderGenericJobClosed(id);
-  renderGenericJobHistory(id);
   window.scrollTo(0, 0);
 }
 
@@ -5944,14 +6142,6 @@ function buildGenericJobShell(jobId) {
         </div>
       </div>
       <div id="gj-closed-body" style="display:none"><div id="gj-closed-wrap"><div class="empty-state">Nothing cashed yet.</div></div></div>
-    </section>
-
-    <section>
-      <div class="section-header" onclick="toggleSection('gj-history-body')">
-        <div class="section-title">History</div>
-        <div class="header-actions"><button class="pill-btn danger" tabindex="-1" onclick="event.stopPropagation(); clearJobHistory('${jobId}')">Clear</button></div>
-      </div>
-      <div id="gj-history-body"><div id="gj-history-wrap"><div class="empty-state">No history yet.</div></div></div>
     </section>`;
 }
 
@@ -5996,23 +6186,6 @@ function renderGenericJobClosed(jobId) {
   const wrap = document.getElementById('gj-closed-wrap');
   if (!wrap) return;
   wrap.innerHTML = closed.length ? genericTableHtml(closed, jobId, cfg, false) : '<div class="empty-state">Nothing cashed yet.</div>';
-}
-
-function renderGenericJobHistory(jobId) {
-  const wrap = document.getElementById('gj-history-wrap');
-  if (!wrap) return;
-  const filtered = historyLog.filter(h => getEntryJob(h) === jobId);
-  if (!filtered.length) {
-    wrap.innerHTML = allHistoryLoaded
-      ? '<div class="empty-state">No history yet.</div>'
-      : '<div class="empty-state" style="cursor:pointer" onclick="loadMoreHistory()">Loading history…</div>';
-    return;
-  }
-  wrap.innerHTML = filtered.slice(0, 30).map(historyEntryHTML).join('');
-  const extras = [];
-  if (filtered.length > 30) extras.push(`<button class="pill-btn" onclick="showFullHistory(1,'${jobId}')">Full history — ${filtered.length}${allHistoryLoaded ? '' : '+'} entries</button>`);
-  if (!allHistoryLoaded) extras.push(`<button class="pill-btn" onclick="loadMoreHistory()">Load more…</button>`);
-  if (extras.length) wrap.innerHTML += `<div style="padding:10px 1.25rem;border-top:1px solid var(--border);text-align:center;display:flex;gap:8px;justify-content:center">${extras.join('')}</div>`;
 }
 
 async function addGenericEntry(jobId) {
@@ -8871,7 +9044,7 @@ let rpData = null;          // the backup's .data object currently being preview
 let rpNetCash = 0;           // computed once per opened backup (payload is static, so no need to recompute per-render)
 let rpTrendsRange = 'all';   // independent of the live dashboard's trendsRange
 let rpHistoryPage = 1;
-let rpHistoryFilter = 'all'; // 'all' | null (income/expenses) | a job id — same semantics as the live app's fhJobFilter
+let rpHistoryFilter = 'all'; // 'all' | null (income/expenses) | a job id
 const RP_HISTORY_PAGE_SIZE = 50;
 
 function openRestorePreviewScreen(payload) {
@@ -9748,7 +9921,7 @@ async function confirmRestore() {
 // balances, etc.) and helper functions (fmt, eventAmount,
 // itCheckLabel, statusBadge, getPocketColor, getWishlistItem,
 // getJob, freeAmount, buildCashTimeline, buildMonthlyTotals,
-// loadMoreHistory) as the desktop code above. View-only for
+// fetchHistoryPage) as the desktop code above. View-only for
 // now — no add/edit/delete actions on this pass.
 // ══════════════════════════════════════════════════════════
 
@@ -10241,20 +10414,63 @@ function historyEntryStaticHTML(h) {
     <div class="history-time">${d.toLocaleDateString('en-US',{month:'short',day:'numeric'})}<br>${d.toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'})}</div>
   </div>`;
 }
+let mHistoryPage = 1, mHistoryPages = 1, mHistoryTotal = 0, mHistoryEntries = [];
+let mHistoryLoaded = false, mHistoryError = false, mHistoryVersion = -1, mHistoryReq = 0;
+function mOpenHistory() {
+  mShowPage('history');
+  const wrap = document.getElementById('m-history-body');
+  if (wrap && !mHistoryLoaded) wrap.innerHTML = `<div class="empty-state">Loading history…</div>`;
+  mLoadHistoryPage(1);
+}
+async function mLoadHistoryPage(page) {
+  const req = ++mHistoryReq;
+  mHistoryVersion = historyVersion;
+  try {
+    const res = await fetchHistoryPage(page);
+    if (req !== mHistoryReq) return;
+    mHistoryPage = res.page; mHistoryPages = res.pages; mHistoryTotal = res.total; mHistoryEntries = res.entries;
+    mHistoryLoaded = true; mHistoryError = false;
+  } catch (e) {
+    if (req !== mHistoryReq) return;
+    console.error('Could not load history page:', e);
+    mHistoryError = true;
+  }
+  renderMobileHistory();
+}
+function mHistoryGoTo() {
+  const n = parseInt(document.getElementById('m-history-goto').value, 10);
+  if (Number.isFinite(n)) mLoadHistoryPage(n);
+}
 function renderMobileHistory() {
   const wrap = document.getElementById('m-history-body');
   if (!wrap) return;
-  if (!historyLog.length) {
-    wrap.innerHTML = allHistoryLoaded ? `<div class="empty-state">No history yet.</div>` : `<div class="empty-state" style="cursor:pointer" onclick="mLoadMoreHistory()">Loading history…</div>`;
+  const screen = document.getElementById('m-screen-history');
+  // A line was added or deleted while this page is open: load the same page again.
+  if (screen && screen.classList.contains('active') && mHistoryLoaded && mHistoryVersion !== historyVersion) mLoadHistoryPage(mHistoryPage);
+  let html;
+  if (mHistoryError) {
+    html = `<div class="empty-state" style="cursor:pointer" onclick="mLoadHistoryPage(mHistoryPage)">Could not load history. Tap to try again.</div>`;
+  } else if (!mHistoryLoaded) {
     return;
+  } else {
+    html = `
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:4px 0 10px">
+        <span style="font-family:'JetBrains Mono',monospace;font-size:11px;color:var(--text-faint)">${historyCountLabel(mHistoryTotal)}</span>
+        <span style="margin-left:auto;display:flex;align-items:center;gap:6px">
+          <input id="m-history-goto" type="number" min="1" max="${mHistoryPages}" inputmode="numeric" placeholder="Page" style="width:72px;font-size:14px;padding:6px 8px" onkeydown="if(event.key==='Enter')mHistoryGoTo()">
+          <button class="pill-btn" onclick="mHistoryGoTo()">Go</button>
+        </span>
+      </div>
+      ${mHistoryEntries.length ? `<div class="m-card" style="padding:0">${mHistoryEntries.map(historyEntryStaticHTML).join('')}</div>` : `<div class="empty-state">No history yet.</div>`}
+      <div style="display:flex;align-items:center;justify-content:space-between;padding:14px 0">
+        <button class="pill-btn" ${mHistoryPage <= 1 ? 'disabled' : ''} onclick="mLoadHistoryPage(${mHistoryPage - 1})">← Prev</button>
+        <span style="font-family:'JetBrains Mono',monospace;font-size:11px;color:var(--text-faint)">Page ${mHistoryPage} of ${mHistoryPages}</span>
+        <button class="pill-btn" ${mHistoryPage >= mHistoryPages ? 'disabled' : ''} onclick="mLoadHistoryPage(${mHistoryPage + 1})">Next →</button>
+      </div>`;
   }
-  let html = `<div class="m-card" style="padding:0">${historyLog.map(historyEntryStaticHTML).join('')}</div>`;
-  if (!allHistoryLoaded) html += `<div style="text-align:center;padding:14px 0"><button class="pill-btn" onclick="mLoadMoreHistory()">Load more…</button></div>`;
+  if (wrap.dataset.shown === html) return;       // nothing changed: leave the page (and anything being typed) alone
+  wrap.dataset.shown = html;
   wrap.innerHTML = html;
-}
-async function mLoadMoreHistory() {
-  await loadMoreHistory();
-  renderMobileHistory();
 }
 </script>
 </body>
