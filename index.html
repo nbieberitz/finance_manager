@@ -1177,10 +1177,10 @@ body.test-mode-active { padding-top: calc(2rem + 46px) !important; }
 }
 
 /* ── Modal entrance motion (applies whenever JS toggles display) ── */
-#full-history-modal, #payment-modal, #pocket-congrats-modal, #purchase-celebration, #backup-passphrase-modal, #restore-modal {
+#full-history-modal, #ie-full-modal, #payment-modal, #pocket-congrats-modal, #purchase-celebration, #backup-passphrase-modal, #restore-modal {
   animation: modalFade 0.2s var(--ease);
 }
-#full-history-modal > div, #payment-modal > div, #backup-passphrase-modal > div, #restore-modal > div {
+#full-history-modal > div, #ie-full-modal > div, #payment-modal > div, #backup-passphrase-modal > div, #restore-modal > div {
   animation: modalPop 0.3s var(--ease-spring);
   box-shadow: var(--shadow-pop);
 }
@@ -2378,6 +2378,29 @@ html.quick-mode #payment-modal > div, html.quick-mode #bank-split-modal .modal-b
   </div>
 </div>
 
+<div id="ie-full-modal" style="display:none;position:fixed;inset:0;background:rgba(11,13,11,0.88);backdrop-filter:blur(6px);z-index:9998;align-items:flex-start;justify-content:center;padding:2rem 1rem;overflow-y:auto;overscroll-behavior:contain;">
+  <div style="background:var(--surface-grad);border:1px solid var(--border-mid);border-radius:var(--radius-lg);width:100%;max-width:1100px;display:flex;flex-direction:column;overflow:hidden;">
+    <div style="display:flex;align-items:center;justify-content:space-between;padding:0.9rem 1.25rem;border-bottom:1px solid var(--border);background:var(--surface2);">
+      <div style="font-family:'Syne',sans-serif;font-size:12px;font-weight:500;letter-spacing:0.06em;color:var(--text-muted);text-transform:uppercase">Income &amp; Expenses: all entries</div>
+      <button class="pill-btn" onclick="closeIeFull()">✕ Close</button>
+    </div>
+    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 1.25rem;border-bottom:1px solid var(--border);background:var(--surface2);">
+      <span id="ie-full-count" style="font-family:'JetBrains Mono',monospace;font-size:11px;color:var(--text-faint)"></span>
+      <span style="margin-left:auto;display:flex;align-items:center;gap:6px;">
+        <label for="ie-goto" style="font-family:'JetBrains Mono',monospace;font-size:11px;color:var(--text-faint)">Go to page</label>
+        <input id="ie-goto" type="number" min="1" inputmode="numeric" style="width:84px;font-size:12px;padding:5px 8px" onkeydown="if(event.key==='Enter')ieGoToPage()">
+        <button class="pill-btn" onclick="ieGoToPage()">Go</button>
+      </span>
+    </div>
+    <div id="ie-full-entries" style="max-height:70vh;overflow:auto;overscroll-behavior:contain;"></div>
+    <div style="display:flex;align-items:center;justify-content:space-between;padding:10px 1.25rem;border-top:1px solid var(--border);background:var(--surface2);">
+      <button class="pill-btn" id="ie-prev" onclick="ieShowPage(iePage-1)">← Prev</button>
+      <span id="ie-page-info" style="font-family:'JetBrains Mono',monospace;font-size:11px;color:var(--text-faint)"></span>
+      <button class="pill-btn" id="ie-next" onclick="ieShowPage(iePage+1)">Next →</button>
+    </div>
+  </div>
+</div>
+
 <div id="payment-modal" style="display:none;position:fixed;inset:0;background:rgba(11,13,11,0.88);backdrop-filter:blur(6px);z-index:9999;align-items:center;justify-content:center;">
   <div style="background:var(--surface-grad);border:1px solid var(--border-mid);border-radius:var(--radius-lg);padding:1.75rem 1.5rem;min-width:260px;display:flex;flex-direction:column;gap:1.25rem;">
     <div id="pm-job-info" style="display:none;background:var(--surface3);border:1px solid var(--border-mid);border-radius:var(--radius-sm);padding:10px 12px;font-family:'JetBrains Mono',monospace;font-size:11px;color:var(--text-muted);line-height:1.8;"></div>
@@ -2676,7 +2699,7 @@ html.quick-mode #payment-modal > div, html.quick-mode #bank-split-modal .modal-b
         <svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
         Jobs
       </button>
-      <button class="m-home-btn c-blue" onclick="mShowPage('income')">
+      <button class="m-home-btn c-blue" onclick="mOpenIncome()">
         <svg viewBox="0 0 24 24"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 000 7h5a3.5 3.5 0 010 7H6"/></svg>
         Income &amp; Expenses
       </button>
@@ -4991,15 +5014,18 @@ function reopenPanel(clientName) {
   if (p) p.classList.add('open');
 }
 
-function renderOtherMoney() {
-  const omSorted = [...otherMoney].sort((a,b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id));
-  const omWrap = document.getElementById('other-wrap');
-  if (!omSorted.length) {
-    omWrap.innerHTML = '<div class="empty-state">No entries yet.</div>';
-  } else {
-    omWrap.innerHTML = `<div class="table-wrap"><table>
-      <thead><tr><th>Date</th><th>Description</th><th>Amount</th><th>Category</th><th>Method</th><th style="text-align:right">Actions</th></tr></thead>
-      <tbody>${omSorted.map(e => {
+// ── Income & Expenses list ────────────────────────────────
+// The main page shows only the newest 10 entries. "Full list" opens a window with every
+// entry, 50 per page. All entries are already loaded (balances, totals and tithe are worked
+// out from every one of them), so the pages open instantly, with no trip to the server.
+const IE_HOME_COUNT = 10, IE_PAGE_SIZE = 50;
+let iePage = 1;
+
+function sortedOtherMoney() {
+  return [...otherMoney].sort((a,b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id));
+}
+
+function otherRowHTML(e) {
         const isExp = e.type==='expense';
         const isTransfer = e.type==='transfer';
         const cls = isTransfer?'badge-transfer': e.type==='gift'?'badge-gift': isExp?'badge-expense':'badge-income';
@@ -5022,8 +5048,78 @@ function renderOtherMoney() {
             <button class="act-btn danger" onclick="deleteOther('${e.id}')">delete</button>
           </div></td>
         </tr>`;
-      }).join('')}</tbody></table></div>`;
+}
+
+function otherTableHTML(entries) {
+  return `<div class="table-wrap"><table>
+      <thead><tr><th>Date</th><th>Description</th><th>Amount</th><th>Category</th><th>Method</th><th style="text-align:right">Actions</th></tr></thead>
+      <tbody>${entries.map(otherRowHTML).join('')}</tbody></table></div>`;
+}
+
+function renderOtherMoney() {
+  const sorted = sortedOtherMoney();
+  const omWrap = document.getElementById('other-wrap');
+  if (!sorted.length) {
+    omWrap.innerHTML = '<div class="empty-state">No entries yet.</div>';
+  } else {
+    omWrap.innerHTML = otherTableHTML(sorted.slice(0, IE_HOME_COUNT)) + (sorted.length > IE_HOME_COUNT
+      ? `<div style="padding:10px 1.25rem;border-top:1px solid var(--border);text-align:center"><button class="pill-btn" onclick="openIeFull()">Full list — ${historyCountLabel(sorted.length)}</button></div>`
+      : '');
   }
+  renderIeFull(sorted);       // keeps the Full list window in step while it is open
+}
+
+function openIeFull() {
+  iePage = 1;
+  document.getElementById('ie-full-modal').style.display = 'flex';
+  lockPageScroll();
+  renderIeFull(sortedOtherMoney());
+  document.getElementById('ie-full-entries').scrollTop = 0;
+  document.getElementById('ie-full-modal').scrollTop = 0;
+}
+
+function closeIeFull() {
+  document.getElementById('ie-full-modal').style.display = 'none';
+  document.getElementById('ie-full-entries').innerHTML = '';     // so an entry being edited is only ever looked up on the main page
+  unlockPageScroll();
+}
+
+function ieShowPage(page) {
+  const was = iePage;
+  iePage = page;
+  renderIeFull(sortedOtherMoney());
+  if (iePage !== was) {                         // a different page starts at its top
+    document.getElementById('ie-full-entries').scrollTop = 0;
+    document.getElementById('ie-full-modal').scrollTop = 0;
+  }
+}
+
+function ieGoToPage() {
+  const input = document.getElementById('ie-goto');
+  const n = parseInt(input.value, 10);
+  input.value = '';
+  if (Number.isFinite(n)) ieShowPage(n);
+}
+
+// Draws the Full list window (only if it is open) from the entries already in memory.
+function renderIeFull(sorted) {
+  const modal = document.getElementById('ie-full-modal');
+  if (!modal || modal.style.display === 'none') return;
+  const pages = Math.max(1, Math.ceil(sorted.length / IE_PAGE_SIZE));
+  iePage = Math.max(1, Math.min(iePage, pages));
+  const box = document.getElementById('ie-full-entries');
+  const keep = box.scrollTop;
+  box.innerHTML = sorted.length
+    ? otherTableHTML(sorted.slice((iePage - 1) * IE_PAGE_SIZE, iePage * IE_PAGE_SIZE))
+    : '<div class="empty-state">No entries yet.</div>';
+  box.scrollTop = keep;
+  document.getElementById('ie-full-count').textContent = historyCountLabel(sorted.length);
+  document.getElementById('ie-page-info').textContent = `Page ${iePage} of ${pages}`;
+  document.getElementById('ie-prev').disabled = iePage <= 1;
+  document.getElementById('ie-next').disabled = iePage >= pages;
+  const goto = document.getElementById('ie-goto');
+  goto.max = pages;
+  goto.placeholder = '1–' + pages;
 }
 
 function render() {
@@ -6956,7 +7052,8 @@ function saveEvent(id) {
 
 function editOther(id) {
   const e = otherMoney.find(e=>e.id===id);
-  const row = document.getElementById('orow-'+id);
+  // The same entry can be on the main page and in the Full list window: use the row in the window if it is open.
+  const row = document.querySelector('#ie-full-entries [id="orow-' + id + '"]') || document.getElementById('orow-'+id);
   row.classList.add('edit-row');
   const isTransfer = e.type === 'transfer';
   row.innerHTML = `
@@ -10381,12 +10478,21 @@ function renderMobilePocketHistory() {
 }
 
 // ── Income & Expenses ─────────────────────────────────────
+let mIePage = 1;
+function mOpenIncome() { mIePage = 1; mShowPage('income'); renderMobileIncomeExpenses(); }
+function mIeGoTo(page) { mIePage = page; renderMobileIncomeExpenses(); window.scrollTo(0, 0); }
+function mIeGoToBox() {
+  const n = parseInt(document.getElementById('m-income-goto').value, 10);
+  if (Number.isFinite(n)) mIeGoTo(n);
+}
 function renderMobileIncomeExpenses() {
   const wrap = document.getElementById('m-income-body');
   if (!wrap) return;
-  const sorted = [...otherMoney].sort((a,b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id));
-  if (!sorted.length) { wrap.innerHTML = `<div class="empty-state">No entries yet.</div>`; return; }
-  wrap.innerHTML = sorted.map(e => {
+  const sorted = sortedOtherMoney();
+  if (!sorted.length) { wrap.dataset.shown = ''; wrap.innerHTML = `<div class="empty-state">No entries yet.</div>`; return; }
+  const pages = Math.max(1, Math.ceil(sorted.length / IE_PAGE_SIZE));
+  mIePage = Math.max(1, Math.min(mIePage, pages));
+  const cards = sorted.slice((mIePage - 1) * IE_PAGE_SIZE, mIePage * IE_PAGE_SIZE).map(e => {
     const isExp = e.type==='expense', isTransfer = e.type==='transfer';
     const cls = isTransfer?'badge-transfer': e.type==='gift'?'badge-gift': isExp?'badge-expense':'badge-income';
     const lbl = isTransfer?'⇄ Transfer': e.type==='gift'?'Gift / birthday': isExp?'Expense':'Income';
@@ -10403,6 +10509,23 @@ function renderMobileIncomeExpenses() {
       <div class="m-card-sub"><span class="badge ${cls}">${lbl}</span>&nbsp; ${fmt(e.date)} · ${methodLine}${e.type==='income'&&e.titheDeductible===false?' · no tithe':''}</div>
     </div>`;
   }).join('');
+  const html = `
+    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:4px 0 10px">
+      <span style="font-family:'JetBrains Mono',monospace;font-size:11px;color:var(--text-faint)">${historyCountLabel(sorted.length)}</span>
+      <span style="margin-left:auto;display:flex;align-items:center;gap:6px">
+        <input id="m-income-goto" type="number" min="1" max="${pages}" inputmode="numeric" placeholder="Page" style="width:72px;font-size:14px;padding:6px 8px" onkeydown="if(event.key==='Enter')mIeGoToBox()">
+        <button class="pill-btn" onclick="mIeGoToBox()">Go</button>
+      </span>
+    </div>
+    ${cards}
+    <div style="display:flex;align-items:center;justify-content:space-between;padding:14px 0">
+      <button class="pill-btn" ${mIePage <= 1 ? 'disabled' : ''} onclick="mIeGoTo(${mIePage - 1})">← Prev</button>
+      <span style="font-family:'JetBrains Mono',monospace;font-size:11px;color:var(--text-faint)">Page ${mIePage} of ${pages}</span>
+      <button class="pill-btn" ${mIePage >= pages ? 'disabled' : ''} onclick="mIeGoTo(${mIePage + 1})">Next →</button>
+    </div>`;
+  if (wrap.dataset.shown === html) return;       // nothing changed: leave the page (and anything being typed) alone
+  wrap.dataset.shown = html;
+  wrap.innerHTML = html;
 }
 
 // ── My Wishlist ───────────────────────────────────────────
