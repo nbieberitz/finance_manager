@@ -2355,7 +2355,7 @@ html.quick-mode #payment-modal > div, html.quick-mode #bank-split-modal .modal-b
   <div class="loading-text">LOADING…</div>
 </div>
 
-<div id="full-history-modal" style="display:none;position:fixed;inset:0;background:rgba(11,13,11,0.88);backdrop-filter:blur(6px);z-index:9998;align-items:flex-start;justify-content:center;padding:2rem 1rem;overflow-y:auto;">
+<div id="full-history-modal" style="display:none;position:fixed;inset:0;background:rgba(11,13,11,0.88);backdrop-filter:blur(6px);z-index:9998;align-items:flex-start;justify-content:center;padding:2rem 1rem;overflow-y:auto;overscroll-behavior:contain;">
   <div style="background:var(--surface-grad);border:1px solid var(--border-mid);border-radius:var(--radius-lg);width:100%;max-width:860px;display:flex;flex-direction:column;overflow:hidden;">
     <div style="display:flex;align-items:center;justify-content:space-between;padding:0.9rem 1.25rem;border-bottom:1px solid var(--border);background:var(--surface2);">
       <div id="fh-title" style="font-family:'Syne',sans-serif;font-size:12px;font-weight:500;letter-spacing:0.06em;color:var(--text-muted);text-transform:uppercase">Full History</div>
@@ -2369,7 +2369,7 @@ html.quick-mode #payment-modal > div, html.quick-mode #bank-split-modal .modal-b
         <button class="pill-btn" onclick="fhGoToPage()">Go</button>
       </span>
     </div>
-    <div id="fh-entries" style="max-height:70vh;overflow-y:auto;"></div>
+    <div id="fh-entries" style="max-height:70vh;overflow-y:auto;overscroll-behavior:contain;"></div>
     <div style="display:flex;align-items:center;justify-content:space-between;padding:10px 1.25rem;border-top:1px solid var(--border);background:var(--surface2);">
       <button class="pill-btn" id="fh-prev" onclick="showFullHistory(fullHistoryPage-1)">← Prev</button>
       <span id="fh-page-info" style="font-family:'JetBrains Mono',monospace;font-size:11px;color:var(--text-faint)"></span>
@@ -5307,10 +5307,29 @@ let fhPageEntries = [];     // the lines on the page now showing (edit / undo lo
 let fhReqId = 0;            // only the newest page request is allowed to draw
 let fhShownVersion = -1;
 
+// While the Full History window is open, the page behind it must not scroll
+// (scrolling past the top or bottom of the list used to move the page instead).
+let pageScrollLock = null;
+function lockPageScroll() {
+  if (pageScrollLock) return;
+  const html = document.documentElement, body = document.body;
+  const gap = window.innerWidth - html.clientWidth;      // width of the page's own scrollbar, so the page behind does not jump sideways
+  pageScrollLock = { overflow: html.style.overflow, paddingRight: body.style.paddingRight };
+  if (gap > 0) body.style.paddingRight = (parseFloat(getComputedStyle(body).paddingRight) || 0) + gap + 'px';
+  html.style.overflow = 'hidden';
+}
+function unlockPageScroll() {
+  if (!pageScrollLock) return;
+  document.documentElement.style.overflow = pageScrollLock.overflow;
+  document.body.style.paddingRight = pageScrollLock.paddingRight;
+  pageScrollLock = null;
+}
+
 async function openFullHistory() {
   fhPageEntries = [];
   fhShownVersion = historyVersion;
   document.getElementById('full-history-modal').style.display = 'flex';
+  lockPageScroll();
   document.getElementById('fh-entries').innerHTML = '<div class="empty-state">Loading…</div>';
   try {
     await ensureHistoryReady();
@@ -5323,7 +5342,9 @@ async function openFullHistory() {
 }
 
 async function showFullHistory(page) {
+  const samePage = page === fullHistoryPage && fhPageEntries.length > 0;   // reloading the page already showing: keep the scroll position
   document.getElementById('full-history-modal').style.display = 'flex';
+  lockPageScroll();
   const req = ++fhReqId;
   fhShownVersion = historyVersion;
   document.getElementById('fh-page-info').textContent = 'Loading…';
@@ -5332,6 +5353,7 @@ async function showFullHistory(page) {
     if (req !== fhReqId) return;
     fullHistoryPage = res.page; fhPages = res.pages; fhTotal = res.total; fhPageEntries = res.entries;
     renderFullHistoryRows();
+    if (!samePage) { document.getElementById('fh-entries').scrollTop = 0; document.getElementById('full-history-modal').scrollTop = 0; }   // a different page starts at its top
   } catch (e) {
     if (req !== fhReqId) return;
     console.error('Could not load history page:', e);
@@ -5363,6 +5385,7 @@ function fhGoToPage() {
 function closeFullHistory() {
   fhReqId++;                                   // cancel a page that is still loading
   document.getElementById('full-history-modal').style.display = 'none';
+  unlockPageScroll();
 }
 
 function editHistory(id) {
