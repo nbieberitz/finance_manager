@@ -319,6 +319,19 @@ header::after {
   font-family: 'JetBrains Mono', monospace;
 }
 
+/* ── Net cash goal (home page) ─────────────────────────── */
+.goal-inputs { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 14px; padding: 1rem 1.25rem 0.9rem; }
+.goal-field { width: 150px; }
+.goal-field label { margin-bottom: 5px; }
+.goal-field .tithe-amt input { background: var(--surface); font-size: 13px; padding: 8px 10px 8px 24px; }
+.goal-field .tithe-amt-sign { left: 10px; font-size: 13px; }
+.goal-results { padding: 0 1.25rem 1.25rem; }
+.goal-results .summary-grid { grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); margin-bottom: 10px; }
+.goal-results .metric-sub + .metric-sub { margin-top: 2px; }
+.goal-note { font-family: 'JetBrains Mono', monospace; font-size: 11px; line-height: 1.55; color: var(--text-faint); }
+.goal-note.warn { color: var(--amber); }
+.goal-hint { font-size: 13px; line-height: 1.5; color: var(--text-muted); }
+
 section {
   background: var(--surface-grad);
   border: 1px solid var(--border);
@@ -380,13 +393,6 @@ section:hover { border-color: var(--border-mid); }
 
 .section-header.static { cursor: default; }
 .section-header.static:hover { background: transparent; }
-/* Net cash goal card */
-.goal-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; align-items: end; max-width: 520px; padding: 0.25rem 1.25rem 1rem; }
-.goal-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
-.goal-note { font-family: 'JetBrains Mono', monospace; font-size: 11px; line-height: 1.7; color: var(--text-faint); }
-.goal-msg { font-size: 13px; color: var(--text-muted); }
-#goal-results .goal-grid { padding: 0 1.25rem; }
-#goal-results .goal-note, #goal-results .goal-msg { padding: 0.75rem 1.25rem 1.1rem; }
 
 .section-title {
   font-family: 'Syne', sans-serif;
@@ -1574,31 +1580,34 @@ html.quick-mode #payment-modal > div, html.quick-mode #bank-split-modal .modal-b
   <div class="summary-grid" id="summary"></div>
 
   <!-- Net cash goal -->
-  <section>
+  <section id="goal-section">
     <div class="section-header static">
       <div class="section-title">
         <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></svg>
-        Net Cash Goal
-      </div>
-      <div class="header-actions">
-        <button type="button" class="pill-btn" id="goal-clear" style="display:none" onclick="clearGoal()">Clear goal</button>
+        Net cash goal
       </div>
     </div>
-    <div class="goal-form">
-      <div>
-        <label for="goal-amount">Target net cash ($)</label>
-        <input type="number" id="goal-amount" min="0" step="0.01" placeholder="e.g. 5000" onchange="setGoal()" />
-      </div>
-      <div>
-        <label for="goal-date">By this date</label>
-        <div class="date-field">
-          <input type="text" id="goal-date" placeholder="MM/DD/YYYY" onchange="setGoal()" />
-          <button type="button" class="date-pick-btn" onclick="openDatePicker('goal-date')" aria-label="Pick date"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg></button>
-          <input type="date" id="goal-date-picker" class="date-picker-hidden" onchange="applyDatePicker('goal-date'); setGoal()" tabindex="-1" />
+    <div class="goal-inputs">
+      <div class="goal-field">
+        <label for="goal-amount">Goal amount</label>
+        <div class="tithe-amt"><span class="tithe-amt-sign">$</span>
+          <input type="text" inputmode="decimal" id="goal-amount" placeholder="0.00" onchange="setGoalAmount(this.value)" />
         </div>
       </div>
+      <div class="goal-field">
+        <label for="goal-date">Goal date</label>
+        <div class="date-field">
+          <input type="text" id="goal-date" placeholder="MM/DD/YYYY" onchange="setGoalDate()" />
+          <button type="button" class="date-pick-btn" onclick="openDatePicker('goal-date')" aria-label="Pick goal date"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg></button>
+          <input type="date" id="goal-date-picker" class="date-picker-hidden" onchange="applyDatePicker('goal-date'); setGoalDate()" tabindex="-1" />
+        </div>
+      </div>
+      <div class="goal-field">
+        <label for="goal-days">Days of data</label>
+        <input type="number" id="goal-days" min="7" max="730" step="1" placeholder="Auto" title="How many recent days to average. Leave blank to pick automatically from the goal date." onchange="setGoalDays(this.value)" />
+      </div>
     </div>
-    <div id="goal-results"></div>
+    <div class="goal-results" id="goal-results"></div>
   </section>
 
   <!-- Trends -->
@@ -2864,7 +2873,6 @@ function loadFromFirestore() {
       balances = d.balances || { bank: 0, cash: 0 };
       bankSpots = d.bankSpots || {};
       dashSession = d.dashSession || null; dashLoaded = true; if (typeof renderQuick === 'function') renderQuick();
-      netCashGoal = d.netCashGoal || null; if (typeof renderGoal === 'function') renderGoal();
       if (balances.tithe_bank !== undefined || balances.tithe_cash !== undefined) {
         // Legacy fields from back when tithe-owed was a stored running
         // balance instead of computed live by computeTithe(). Strip them
@@ -2884,6 +2892,7 @@ function loadFromFirestore() {
       if (!mainDocDirty) {
         lastBankCompare = d.lastBankCompare || '';
         jobEarnPercent = d.jobEarnPercent || {};
+        netCashGoal = normalizeGoal(d.netCashGoal);
         carMaintenanceIntervals = { oilChange: 5000, tires: 25000, brakes: 30000, ...(d.carMaintenanceIntervals || {}) };
       }
       if (Array.isArray(d.enabledJobs)) {
@@ -3239,8 +3248,8 @@ function resetLocalState() {
   historyLog = []; historyTotal = null; historyReady = false; historyLoadError = false; fhPageEntries = []; historyVersion++;
   mHistoryLoaded = false; mHistoryEntries = [];
   balances = { bank: 0, cash: 0 };
-  bankAccountsRaw = {}; bankSplitLastAcct = null; bankSpots = {}; dashSession = null; dashLoaded = false; netCashGoal = null;
-  lastBankCompare = ''; jobEarnPercent = {};
+  bankAccountsRaw = {}; bankSplitLastAcct = null; bankSpots = {}; dashSession = null; dashLoaded = false;
+  lastBankCompare = ''; jobEarnPercent = {}; netCashGoal = { amount: null, date: '', days: null };
   enabledJobs = ['lawn_mowing', 'ca_it']; isAdmin = false;
   clearAllPending();
   syncReset();
@@ -3290,7 +3299,7 @@ async function saveToFirestore() {
 
   const seq = mainDocSeq;
   await step('users/' + currentUser.uid, async () => {
-    await withTimeout(ud.set({ balances, lastBankCompare, jobEarnPercent, carMaintenanceIntervals }, { merge: true }));
+    await withTimeout(ud.set({ balances, lastBankCompare, jobEarnPercent, carMaintenanceIntervals, netCashGoal }, { merge: true }));
     if (mainDocSeq === seq) mainDocDirty = false; // unchanged since we read it
   });
 
@@ -3441,6 +3450,7 @@ let historyLog = [];          // in-memory loaded entries
 let balances   = { bank: 0, cash: 0 };
 let lastBankCompare = ''; // YYYY-MM-DD, or '' if never set — shown/edited above the summary grid
 let jobEarnPercent = {}; // { jobId: percent } — what % of a job's raw check amount actually counts as earned; missing/unset = 100 (unchanged)
+let netCashGoal = { amount: null, date: '', days: null }; // home-page goal: target net cash, the YYYY-MM-DD it's due by, and an optional manual "days of history" (null = automatic)
 
 // ── Jobs ──────────────────────────────────────────────────
 // Add more jobs here later — each gets its own square button on the main
@@ -4321,7 +4331,6 @@ async function enterTestMode() {
     recurringRules:   JSON.parse(JSON.stringify(recurringRules)),
     historyLog:       JSON.parse(JSON.stringify(historyLog)),
     lastNetCash:      lastNetCash,
-    netCashGoal:      netCashGoal,
   };
 
   // Detach real-time Firestore listeners — all writes are now blocked
@@ -4348,7 +4357,6 @@ function exitTestMode() {
   recurringRules   = testModeSnapshot.recurringRules || [];
   historyLog       = testModeSnapshot.historyLog;
   lastNetCash      = testModeSnapshot.lastNetCash;
-  netCashGoal      = testModeSnapshot.netCashGoal;
   // Test mode records its fake adds/deletes in the pending lists too. If those
   // survived, the next real save would delete the matching REAL documents.
   clearAllPending();
@@ -5146,162 +5154,6 @@ function renderIeFull(sorted) {
   goto.placeholder = '1–' + pages;
 }
 
-/*GOAL-START*/
-// ── Net cash goal ─────────────────────────────────────────
-// A target net cash and a date, saved on the user doc as netCashGoal { amount, date }.
-// Everything shown is worked out from the dated records already in memory:
-//  - "habits" are the average weekly income and spending over the last N whole weeks
-//  - N follows the goal date: as many weeks back as there are weeks ahead, but never fewer than 4
-//    or more than 13, and never more than the weeks of history there really are (goalWindowWeeks)
-//  - spending includes tithe, counted when the income is earned (10% of tithe-deductible income), the
-//    same way the Net cash card holds it back. The "Tithe" payment entries are left out so it is not
-//    counted twice. Transfers between bank and cash are not income or spending.
-let netCashGoal = null;
-const GOAL_MIN_WEEKS = 4, GOAL_MAX_WEEKS = 13, GOAL_MIN_HISTORY_WEEKS = 2;
-// 80% two-sided Student t value for 1..12 degrees of freedom: fewer weeks of data gives a wider range
-const GOAL_T80 = [0, 3.078, 1.886, 1.638, 1.533, 1.476, 1.440, 1.415, 1.397, 1.383, 1.372, 1.363, 1.356];
-
-function usd(n) { const v = Math.round(n * 100) / 100; return (v < 0 ? '−' : '') + '$' + Math.abs(v).toFixed(2); }
-
-// Dated money in and out: the same records as the Trends chart (getCashFlowEvents), plus the tithe each income carries.
-function goalFlows() {
-  const flows = [];
-  const add = (date, income, spending, tithe) => { if (date) flows.push({ date, income, spending, tithe }); };
-  lawnEvents.forEach(j => {
-    if (j.status === 'cashed') {
-      const amt = effectiveEarnings(j);
-      add(j.dateEnd || j.date, amt, 0, j.titheDeductible ? amt * 0.1 : 0);
-    } else if (j.status === 'paid') {
-      const amt = eventAmount(j);
-      const eligible = j.titheDeductible !== false && (j.paymentMethod === 'bank' || j.paymentMethod === 'cash');
-      add(j.date, amt, 0, eligible ? amt * 0.1 : 0);
-    }
-  });
-  otherMoney.forEach(e => {
-    if (e.type === 'transfer') return;
-    const amt = parseFloat(e.amount) || 0;
-    if (!amt) return;
-    if (e.type === 'expense') { if (e.desc !== 'Tithe') add(e.date, 0, amt, 0); }
-    else add(e.date, amt, 0, e.type === 'income' && e.titheDeductible !== false ? amt * 0.1 : 0);
-  });
-  return flows;
-}
-
-// How many weeks of history to learn from: as far back as the goal is ahead (4 to 13 weeks), and no more than exists.
-function goalWindowWeeks(daysLeft, historyWeeks) {
-  const wanted = Math.min(GOAL_MAX_WEEKS, Math.max(GOAL_MIN_WEEKS, Math.ceil(daysLeft / 7)));
-  return { wanted, weeks: Math.min(wanted, historyWeeks) };
-}
-
-// Pure calculation (no page access): goal {amount, date}, today's date, the dated flows, and net cash right now.
-function goalPlan(goal, today, flows, netNow) {
-  const todayNum = isoDayNum(today);
-  const daysLeft = isoDayNum(goal.date) - todayNum;
-  if (!(daysLeft >= 1)) return { error: 'past' };
-  const past = flows.filter(f => f.date <= today);
-  if (!past.length) return { error: 'no-data' };
-  const first = past.reduce((m, f) => Math.min(m, isoDayNum(f.date)), Infinity);
-  const historyWeeks = Math.floor((todayNum - first + 1) / 7);
-  if (historyWeeks < GOAL_MIN_HISTORY_WEEKS) return { error: 'little-data' };
-  const { wanted, weeks } = goalWindowWeeks(daysLeft, historyWeeks);
-  // whole 7-day blocks counting back from today: block 0 = the last 7 days
-  const inc = Array(weeks).fill(0), oth = Array(weeks).fill(0), tit = Array(weeks).fill(0);
-  past.forEach(f => {
-    const k = Math.floor((todayNum - isoDayNum(f.date)) / 7);
-    if (k >= 0 && k < weeks) { inc[k] += f.income; oth[k] += f.spending; tit[k] += f.tithe; }
-  });
-  const sum = a => a.reduce((s, v) => s + v, 0);
-  const incAvg = sum(inc) / weeks, othAvg = sum(oth) / weeks, titAvg = sum(tit) / weeks;
-  const net = inc.map((v, i) => v - oth[i] - tit[i]);
-  const netAvg = sum(net) / weeks;
-  const sd = Math.sqrt(sum(net.map(v => (v - netAvg) ** 2)) / (weeks - 1));
-  const W = daysLeft / 7;                                   // weeks from today to the goal date
-  const projected = netNow + W * netAvg;
-  // likely range: the weeks ahead vary like the weeks behind, and the average itself is only an estimate
-  const spread = GOAL_T80[weeks - 1] * sd * Math.sqrt(W * (1 + W / weeks));
-  // earning more also raises tithe, so the income needed is grossed up by the tithe share of income
-  const titheShare = incAvg > 0 ? titAvg / incAvg : 0.1;
-  const needIncome = (othAvg + (goal.amount - netNow) / W) / (1 - titheShare);
-  return {
-    weeks, wanted, historyWeeks, daysLeft, W,
-    windowStart: addDaysISO(today, -(7 * weeks - 1)), windowEnd: today,
-    incAvg, spendAvg: othAvg + titAvg, netAvg,
-    projected, low: projected - spread, high: projected + spread,
-    needIncome, extra: needIncome - incAvg, onTrack: projected >= goal.amount, surplus: projected - goal.amount
-  };
-}
-
-// Money still owed to you (not in Net cash until it is paid).
-function goalOwed() {
-  return lawnEvents.reduce((s, j) => {
-    if (j.status === 'unpaid' || j.status === 'check') return s + eventAmount(j);
-    if (j.status === 'uncashed') return s + effectiveEarnings(j);
-    return s;
-  }, 0);
-}
-
-function goalCardsHTML(goal) {
-  const plan = goalPlan(goal, todayISO(), goalFlows(), lastNetCash);
-  if (plan.error === 'past') return '<div class="goal-msg">The goal date has passed. Pick a new date to see a projection.</div>';
-  if (plan.error) return `<div class="goal-msg">Not enough history yet. This needs at least ${GOAL_MIN_HISTORY_WEEKS} weeks of income and spending records.</div>`;
-  const owed = goalOwed();
-  const projected = `<div class="metric ${plan.onTrack ? 'green' : 'amber'}"><div class="metric-label">Net cash on ${fmt(goal.date)}</div><div class="metric-value">${usd(plan.projected)}</div><div class="metric-sub">at your recent pace · likely ${usd(plan.low)} to ${usd(plan.high)}</div></div>`;
-  const needed = plan.onTrack
-    ? `<div class="metric green"><div class="metric-label">To reach ${usd(goal.amount)}</div><div class="metric-value">On track</div><div class="metric-sub">no extra needed; at this pace you pass it by ${usd(plan.surplus)}</div></div>`
-    : `<div class="metric blue"><div class="metric-label">To reach ${usd(goal.amount)}</div><div class="metric-value">+${usd(plan.extra)} / week</div><div class="metric-sub">earn ${usd(plan.needIncome)}/week instead of ${usd(plan.incAvg)}</div></div>`;
-  const note = `Based on the last ${plan.weeks} weeks (${fmt(plan.windowStart)} to ${fmt(plan.windowEnd)}): earning ${usd(plan.incAvg)}/week and spending ${usd(plan.spendAvg)}/week, tithe included.`
-    + (plan.weeks < plan.wanted ? ' That is all the history there is.' : '')
-    + (owed > 0 ? ` Not counted: ${usd(owed)} still owed to you.` : '');
-  return `<div class="goal-grid">${projected}${needed}</div><div class="goal-note">${note}</div>`;
-}
-
-function renderGoal() {
-  const res = document.getElementById('goal-results');
-  if (!res) return;
-  const amt = document.getElementById('goal-amount'), dt = document.getElementById('goal-date');
-  if (netCashGoal) {                                  // show the saved goal, unless it is being typed over right now
-    if (document.activeElement !== amt) amt.value = netCashGoal.amount;
-    if (document.activeElement !== dt) dt.value = isoToDisplay(netCashGoal.date);
-  }
-  document.getElementById('goal-clear').style.display = netCashGoal ? '' : 'none';
-  res.innerHTML = netCashGoal
-    ? goalCardsHTML(netCashGoal)
-    : '<div class="goal-msg">Enter a target and a date to see where your current habits would take you, and what it takes to get there.</div>';
-}
-
-function setGoal() {
-  const amountText = document.getElementById('goal-amount').value.trim();
-  const dateText = document.getElementById('goal-date').value.trim();
-  if (!amountText || !dateText) return;               // wait until both are filled in
-  const amount = parseFloat(amountText);
-  if (!isFinite(amount) || amount < 0) { alert('Enter the net cash you are aiming for, like 5000.'); return; }
-  const date = parseFlexibleDate(dateText);
-  if (!date) { badDate(); return; }
-  netCashGoal = { amount: Math.round(amount * 100) / 100, date };
-  renderGoal();
-  saveGoal();
-}
-
-async function saveGoal() {
-  if (!currentUser || testMode) return;
-  try { await trackWrite(() => userDoc().set({ netCashGoal }, { merge: true })); }
-  catch (e) { console.error('Could not save the goal:', e); toast('Could not save the goal. Check your connection.'); }
-}
-
-async function clearGoal() {
-  netCashGoal = null;
-  document.getElementById('goal-amount').value = '';
-  document.getElementById('goal-date').value = '';
-  renderGoal();
-  if (!currentUser || testMode) return;
-  try { await trackWrite(() => userDoc().set({ netCashGoal: firebase.firestore.FieldValue.delete() }, { merge: true })); }
-  catch (e) { console.error('Could not clear the goal:', e); toast('Could not clear the goal. Check your connection.'); }
-}
-
-// The phone shows the goal read-only (the goal is set on the computer).
-function mobileGoalHTML() { return netCashGoal ? goalCardsHTML(netCashGoal) : ''; }
-/*GOAL-END*/
-
 function render() {
   renderJobsGrid();
   if (currentJobId) renderClients();
@@ -5338,7 +5190,7 @@ function render() {
     ${summaryCashAndBankHTML(balances)}
   `;
 
-renderGoal();
+renderGoalCard();
 renderPaidEvents();
 renderWishlist();
 renderFundsDistribution();
@@ -7107,6 +6959,221 @@ function setLastBankCompareToday() {
   render();
 }
 
+// ── Net cash goal (home page) ─────────────────────────────
+// Given a target amount and a date, works out from recent habits:
+//   1. where net cash lands on that date if income and spending carry on as they are
+//   2. how much more would have to come in each week to reach the target anyway
+// It follows the Net cash card: only money actually received counts as income (paid
+// events, cashed payroll, other income), transfers are ignored, and tithe is taken as
+// 10% of tithe-deductible income rather than from the Tithe payments themselves (those
+// only show up whenever "Pay tithe" is pressed, so they're lumpy).
+const GOAL_TITHE_RATE = 0.1;      // same 10% as computeTithe()
+const GOAL_MIN_WEEKS = 4;         // under a month of history is mostly noise
+const GOAL_MAX_WEEKS = 13;        // more than a quarter back stops describing current habits
+const GOAL_TARGET_REL_SE = 0.15;  // aim to know average weekly income to within about ±15%
+
+// amount: dollars or null · date: YYYY-MM-DD or '' · days: manual "days of history" or null (= automatic)
+function normalizeGoal(raw) {
+  const g = (raw && typeof raw === 'object') ? raw : {};
+  return {
+    amount: (typeof g.amount === 'number' && isFinite(g.amount)) ? g.amount : null,
+    date: (typeof g.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(g.date)) ? g.date : '',
+    days: (Number.isInteger(g.days) && g.days >= 7 && g.days <= 730) ? g.days : null
+  };
+}
+
+function goalMoney(n) {
+  const r = Math.round(Math.abs(n) * 100) / 100;
+  return (n < 0 && r > 0 ? '-' : '') + '$' + r.toFixed(2);
+}
+
+// Dated money in/out for the projection — the same records the Trends chart uses (see
+// getCashFlowEvents), but each flow also says whether it is tithe-deductible, and the
+// Tithe payments themselves are left out.
+function goalFlows() {
+  const flows = [];
+  lawnEvents.forEach(j => {
+    if (j.status === 'cashed') {
+      const d = j.dateEnd || j.date;
+      if (d) flows.push({ date: d, amount: effectiveEarnings(j), kind: 'income', tithable: !!j.titheDeductible });
+    } else if (j.status === 'paid' && j.date) {
+      flows.push({ date: j.date, amount: eventAmount(j), kind: 'income', tithable: j.titheDeductible !== false });
+    }
+  });
+  otherMoney.forEach(e => {
+    if (e.type === 'transfer' || !e.date) return;
+    const amt = parseFloat(e.amount) || 0;
+    if (!amt) return;
+    if (e.type === 'expense') {
+      if (String(e.desc || '').trim().toLowerCase() === 'tithe') return;
+      flows.push({ date: e.date, amount: amt, kind: 'expense', tithable: false });
+    } else {
+      flows.push({ date: e.date, amount: amt, kind: 'income', tithable: e.type === 'income' && e.titheDeductible !== false });
+    }
+  });
+  return flows;
+}
+
+// Income per whole week for the last `weeks` weeks ending today, oldest first. Every week is
+// 7 days counted back from today, so each weekday appears equally often.
+function goalWeeklyIncome(flows, today, weeks) {
+  const totals = new Array(weeks).fill(0);
+  const t = isoDayNum(today);
+  flows.forEach(f => {
+    if (f.kind !== 'income') return;
+    const ago = t - isoDayNum(f.date);
+    if (!(ago >= 0) || ago >= weeks * 7) return;
+    totals[weeks - 1 - Math.floor(ago / 7)] += f.amount;
+  });
+  return totals;
+}
+
+// How many days of history to average when the person hasn't set it. Rule of thumb: look back
+// about as far as you look ahead, but never under 4 weeks or over 13, in whole weeks. If weekly
+// income is bumpy, stretch toward 13: an average's uncertainty shrinks with the square root of
+// the number of weeks, so the bumpier the income, the more weeks it takes to pin it down.
+// Never more than the history that exists.
+function goalAutoDays(flows, today, daysLeft, availDays) {
+  const availWeeks = Math.floor(availDays / 7);
+  if (availWeeks < 1) return availDays;            // under a week of history: use all of it
+  let weeks = Math.min(GOAL_MAX_WEEKS, Math.max(GOAL_MIN_WEEKS, Math.round(daysLeft / 7)));
+  if (availWeeks >= 3) {
+    const sample = goalWeeklyIncome(flows, today, Math.min(GOAL_MAX_WEEKS, availWeeks));
+    const mean = sample.reduce((s, v) => s + v, 0) / sample.length;
+    if (mean > 0) {
+      const sd = Math.sqrt(sample.reduce((s, v) => s + (v - mean) * (v - mean), 0) / (sample.length - 1));
+      weeks = Math.max(weeks, Math.ceil(Math.pow(sd / mean / GOAL_TARGET_REL_SE, 2)));
+    }
+  }
+  return Math.min(GOAL_MAX_WEEKS, weeks, availWeeks) * 7;
+}
+
+// Pure: flows + goal + current net cash + today's date in, the two answers out.
+function computeGoalProjection(flows, goal, netCash, today) {
+  if (goal.amount == null || !goal.date) return { status: 'incomplete' };
+  const daysLeft = isoDayNum(goal.date) - isoDayNum(today);
+  if (daysLeft < 1) return { status: 'past' };
+  const past = flows.filter(f => f.date <= today);
+  if (!past.length) return { status: 'no-data' };
+  const first = past.reduce((m, f) => (f.date < m ? f.date : m), past[0].date);
+  const availDays = isoDayNum(today) - isoDayNum(first) + 1;
+  const auto = goal.days == null;
+  const windowDays = auto ? goalAutoDays(past, today, daysLeft, availDays) : Math.min(goal.days, availDays);
+  const start = addDaysISO(today, -(windowDays - 1));
+  let income = 0, tithable = 0, spending = 0;
+  past.forEach(f => {
+    if (f.date < start) return;
+    if (f.kind === 'income') { income += f.amount; if (f.tithable) tithable += f.amount; }
+    else spending += f.amount;
+  });
+  const weeks = windowDays / 7;
+  const weeksLeft = daysLeft / 7;
+  const incomeWk = income / weeks;
+  const spendWk = spending / weeks;
+  const titheWk = GOAL_TITHE_RATE * tithable / weeks;
+  const projected = netCash + (incomeWk - titheWk - spendWk) * weeksLeft;
+  const gap = goal.amount - projected;
+  // Extra income carries tithe too, so more has to come in than the gap itself.
+  const keep = 1 - GOAL_TITHE_RATE * (income > 0 ? tithable / income : 1);
+  const extraTotal = gap > 0 ? ceilCents(gap / keep) : 0;
+  const extraWk = gap > 0 ? ceilCents(gap / weeksLeft / keep) : 0;
+  return { status: 'ok', auto, windowDays, availDays, daysLeft, incomeWk, spendWk, titheWk, projected, gap, keep, extraTotal, extraWk };
+}
+
+// `force` is for the setters below: show the cleaned-up value even in the field that was just edited.
+function renderGoalCard(force) {
+  const wrap = document.getElementById('goal-results');
+  if (!wrap) return;
+  // Keep the fields matching what's saved, but never overwrite one that's being typed in.
+  const setField = (id, value) => {
+    const el = document.getElementById(id);
+    if (el && (force || document.activeElement !== el)) el.value = value;
+  };
+  setField('goal-amount', netCashGoal.amount == null ? '' : netCashGoal.amount.toFixed(2));
+  setField('goal-date', isoToDisplay(netCashGoal.date));
+  setField('goal-days', netCashGoal.days == null ? '' : String(netCashGoal.days));
+
+  const r = computeGoalProjection(goalFlows(), netCashGoal, lastNetCash, todayISO());
+  if (r.status === 'incomplete') {
+    wrap.innerHTML = `<div class="goal-hint">Set an amount and a date to see where your current habits would put your net cash by then, and what it would take to reach the goal.</div>`;
+    return;
+  }
+  if (r.status === 'past') {
+    wrap.innerHTML = `<div class="goal-hint">Pick a goal date after today.</div>`;
+    return;
+  }
+  if (r.status === 'no-data') {
+    wrap.innerHTML = `<div class="goal-hint">There's no income or spending history to project from yet.</div>`;
+    return;
+  }
+
+  const onTrack = r.gap <= 0;
+  const goalAmt = netCashGoal.amount;
+  const dateLbl = fmt(netCashGoal.date);
+  const projected = `<div class="metric ${onTrack ? 'green' : 'amber'}">
+      <div class="metric-label">Net cash on ${dateLbl}</div>
+      <div class="metric-value">${goalMoney(r.projected)}</div>
+      <div class="metric-sub">if income and spending stay as they are</div>
+      <div class="metric-sub">${onTrack ? goalMoney(-r.gap) + ' above' : goalMoney(r.gap) + ' below'} your ${goalMoney(goalAmt)} goal</div>
+    </div>`;
+  const extra = onTrack
+    ? `<div class="metric green">
+        <div class="metric-label">Extra to earn each week</div>
+        <div class="metric-value">On track</div>
+        <div class="metric-sub">no extra income needed at your current pace</div>
+      </div>`
+    : `<div class="metric blue">
+        <div class="metric-label">Extra to earn each week</div>
+        <div class="metric-value">${goalMoney(r.extraWk)}</div>
+        <div class="metric-sub">${goalMoney(r.incomeWk + r.extraWk)} a week instead of ${goalMoney(r.incomeWk)}</div>
+        <div class="metric-sub">${goalMoney(r.extraTotal)} more in total by ${dateLbl}</div>
+      </div>`;
+  let notes = `<div class="goal-note">Based on the last ${r.windowDays} days (${r.auto ? 'chosen automatically' : 'set by you'}): about ${goalMoney(r.incomeWk)} in, ${goalMoney(r.spendWk)} out and ${goalMoney(r.titheWk)} tithe a week. Only money already received counts.${!onTrack && r.keep < 1 ? ' The extra covers tithe on it too.' : ''}</div>`;
+  if (!r.auto && netCashGoal.days > r.availDays) notes += `<div class="goal-note warn">Only ${r.availDays} days of history exist, so that's what was used.</div>`;
+  if (r.windowDays < 28) notes += `<div class="goal-note warn">That's under 4 weeks of history, so treat this as a rough guess.</div>`;
+  wrap.innerHTML = `<div class="summary-grid">${projected}${extra}</div>${notes}`;
+}
+
+function setGoalAmount(raw) {
+  const s = String(raw).replace(/[$,\s]/g, '');
+  if (s === '') {
+    netCashGoal = { ...netCashGoal, amount: null };
+  } else {
+    const n = Number(s);
+    if (!isFinite(n)) { alert('Enter the goal as a dollar amount, like 2500.'); renderGoalCard(true); return; }
+    netCashGoal = { ...netCashGoal, amount: roundCents(n) };
+  }
+  save();
+  renderGoalCard(true);
+}
+
+function setGoalDate() {
+  const raw = document.getElementById('goal-date').value;
+  if (!raw.trim()) {
+    netCashGoal = { ...netCashGoal, date: '' };
+  } else {
+    const iso = parseDateStrict(raw);
+    if (!iso) { badDate(); renderGoalCard(true); return; }
+    netCashGoal = { ...netCashGoal, date: iso };
+  }
+  save();
+  renderGoalCard(true);
+}
+
+function setGoalDays(raw) {
+  const s = String(raw).trim();
+  if (s === '') {
+    netCashGoal = { ...netCashGoal, days: null };
+  } else {
+    const n = parseInt(s, 10);
+    if (!(n >= 7 && n <= 730)) { alert('Enter between 7 and 730 days, or leave it blank to pick automatically.'); renderGoalCard(true); return; }
+    netCashGoal = { ...netCashGoal, days: n };
+  }
+  save();
+  renderGoalCard(true);
+}
+
+
 function setJobEarnPercent(jobId, value) {
   let pct = parseFloat(value);
   if (isNaN(pct) || pct <= 0) pct = 100;
@@ -7646,7 +7713,7 @@ function deleteOdometerReading(date) {
   save(); renderCarView(); toast('Reading deleted');
 }
 
-// ── Car pocket (optional) ──────
+// ── Car pocket (optional — a pocket can be linked to Car) ──────────────
 function carPocket() { return pockets.find(p => p.linkedJob === 'car') || null; }
 
 // Car expenses draw down the linked pocket the moment they're logged —
@@ -10410,7 +10477,6 @@ function renderMobileOverview(d) {
       <button type="button" class="pill-btn" onclick="setLastBankCompareToday()">Set to Today</button>
     </div>
     <div class="metric green"><div class="metric-label">Net cash</div><div class="metric-value">$${d.netCash.toFixed(2)}</div><div class="metric-sub">paid + payroll + income − expenses − tithe</div></div>
-    ${mobileGoalHTML()}
     <div class="metric amber"><div class="metric-label">Owed to you</div><div class="metric-value">$${(d.unpaid+d.check+d.itUncashed).toFixed(2)}</div><div class="metric-sub">${owedParts.join(' · ') || '&nbsp;'}</div></div>
     <div class="metric blue"><div class="metric-label">Total earned</div><div class="metric-value">$${(d.paidJobs+d.itCashed+d.income).toFixed(2)}</div><div class="metric-sub">events + payroll + other income</div></div>
     <div class="metric red"><div class="metric-label">Expenses</div><div class="metric-value">$${d.expenses.toFixed(2)}</div><div class="metric-sub">&nbsp;</div></div>
