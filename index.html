@@ -380,6 +380,13 @@ section:hover { border-color: var(--border-mid); }
 
 .section-header.static { cursor: default; }
 .section-header.static:hover { background: transparent; }
+/* Net cash goal card */
+.goal-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; align-items: end; max-width: 520px; padding: 0.25rem 1.25rem 1rem; }
+.goal-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
+.goal-note { font-family: 'JetBrains Mono', monospace; font-size: 11px; line-height: 1.7; color: var(--text-faint); }
+.goal-msg { font-size: 13px; color: var(--text-muted); }
+#goal-results .goal-grid { padding: 0 1.25rem; }
+#goal-results .goal-note, #goal-results .goal-msg { padding: 0.75rem 1.25rem 1.1rem; }
 
 .section-title {
   font-family: 'Syne', sans-serif;
@@ -1566,6 +1573,34 @@ html.quick-mode #payment-modal > div, html.quick-mode #bank-split-modal .modal-b
 
   <div class="summary-grid" id="summary"></div>
 
+  <!-- Net cash goal -->
+  <section>
+    <div class="section-header static">
+      <div class="section-title">
+        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></svg>
+        Net Cash Goal
+      </div>
+      <div class="header-actions">
+        <button type="button" class="pill-btn" id="goal-clear" style="display:none" onclick="clearGoal()">Clear goal</button>
+      </div>
+    </div>
+    <div class="goal-form">
+      <div>
+        <label for="goal-amount">Target net cash ($)</label>
+        <input type="number" id="goal-amount" min="0" step="0.01" placeholder="e.g. 5000" onchange="setGoal()" />
+      </div>
+      <div>
+        <label for="goal-date">By this date</label>
+        <div class="date-field">
+          <input type="text" id="goal-date" placeholder="MM/DD/YYYY" onchange="setGoal()" />
+          <button type="button" class="date-pick-btn" onclick="openDatePicker('goal-date')" aria-label="Pick date"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg></button>
+          <input type="date" id="goal-date-picker" class="date-picker-hidden" onchange="applyDatePicker('goal-date'); setGoal()" tabindex="-1" />
+        </div>
+      </div>
+    </div>
+    <div id="goal-results"></div>
+  </section>
+
   <!-- Trends -->
   <section>
     <div class="section-header" onclick="toggleSection('trends-body')">
@@ -1971,24 +2006,6 @@ html.quick-mode #payment-modal > div, html.quick-mode #bank-split-modal .modal-b
     <button class="pill-btn" onclick="closeCarJob()">← All jobs</button>
     <div class="job-view-title">Car</div>
   </div>
-
-  <!-- Miles-left breakeven figure -->
-  <section>
-    <div class="section-header static">
-      <div class="section-title">
-        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
-        Miles Left
-      </div>
-      <div class="header-actions">
-        <div class="date-field" style="width:150px">
-          <input type="text" id="car-target-date" placeholder="MM/DD/YYYY" onchange="setCarTargetDate()" />
-          <button type="button" class="date-pick-btn" onclick="openDatePicker('car-target-date')" aria-label="Pick date"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg></button>
-          <input type="date" id="car-target-date-picker" class="date-picker-hidden" onchange="applyDatePicker('car-target-date'); setCarTargetDate()" tabindex="-1" />
-        </div>
-      </div>
-    </div>
-    <div id="car-breakeven-wrap"><div class="empty-state">Loading…</div></div>
-  </section>
 
   <!-- Category summary (totals for the chart range below) -->
   <section>
@@ -2847,6 +2864,7 @@ function loadFromFirestore() {
       balances = d.balances || { bank: 0, cash: 0 };
       bankSpots = d.bankSpots || {};
       dashSession = d.dashSession || null; dashLoaded = true; if (typeof renderQuick === 'function') renderQuick();
+      netCashGoal = d.netCashGoal || null; if (typeof renderGoal === 'function') renderGoal();
       if (balances.tithe_bank !== undefined || balances.tithe_cash !== undefined) {
         // Legacy fields from back when tithe-owed was a stored running
         // balance instead of computed live by computeTithe(). Strip them
@@ -3221,7 +3239,7 @@ function resetLocalState() {
   historyLog = []; historyTotal = null; historyReady = false; historyLoadError = false; fhPageEntries = []; historyVersion++;
   mHistoryLoaded = false; mHistoryEntries = [];
   balances = { bank: 0, cash: 0 };
-  bankAccountsRaw = {}; bankSplitLastAcct = null; bankSpots = {}; dashSession = null; dashLoaded = false;
+  bankAccountsRaw = {}; bankSplitLastAcct = null; bankSpots = {}; dashSession = null; dashLoaded = false; netCashGoal = null;
   lastBankCompare = ''; jobEarnPercent = {};
   enabledJobs = ['lawn_mowing', 'ca_it']; isAdmin = false;
   clearAllPending();
@@ -4303,6 +4321,7 @@ async function enterTestMode() {
     recurringRules:   JSON.parse(JSON.stringify(recurringRules)),
     historyLog:       JSON.parse(JSON.stringify(historyLog)),
     lastNetCash:      lastNetCash,
+    netCashGoal:      netCashGoal,
   };
 
   // Detach real-time Firestore listeners — all writes are now blocked
@@ -4329,6 +4348,7 @@ function exitTestMode() {
   recurringRules   = testModeSnapshot.recurringRules || [];
   historyLog       = testModeSnapshot.historyLog;
   lastNetCash      = testModeSnapshot.lastNetCash;
+  netCashGoal      = testModeSnapshot.netCashGoal;
   // Test mode records its fake adds/deletes in the pending lists too. If those
   // survived, the next real save would delete the matching REAL documents.
   clearAllPending();
@@ -5126,6 +5146,162 @@ function renderIeFull(sorted) {
   goto.placeholder = '1–' + pages;
 }
 
+/*GOAL-START*/
+// ── Net cash goal ─────────────────────────────────────────
+// A target net cash and a date, saved on the user doc as netCashGoal { amount, date }.
+// Everything shown is worked out from the dated records already in memory:
+//  - "habits" are the average weekly income and spending over the last N whole weeks
+//  - N follows the goal date: as many weeks back as there are weeks ahead, but never fewer than 4
+//    or more than 13, and never more than the weeks of history there really are (goalWindowWeeks)
+//  - spending includes tithe, counted when the income is earned (10% of tithe-deductible income), the
+//    same way the Net cash card holds it back. The "Tithe" payment entries are left out so it is not
+//    counted twice. Transfers between bank and cash are not income or spending.
+let netCashGoal = null;
+const GOAL_MIN_WEEKS = 4, GOAL_MAX_WEEKS = 13, GOAL_MIN_HISTORY_WEEKS = 2;
+// 80% two-sided Student t value for 1..12 degrees of freedom: fewer weeks of data gives a wider range
+const GOAL_T80 = [0, 3.078, 1.886, 1.638, 1.533, 1.476, 1.440, 1.415, 1.397, 1.383, 1.372, 1.363, 1.356];
+
+function usd(n) { const v = Math.round(n * 100) / 100; return (v < 0 ? '−' : '') + '$' + Math.abs(v).toFixed(2); }
+
+// Dated money in and out: the same records as the Trends chart (getCashFlowEvents), plus the tithe each income carries.
+function goalFlows() {
+  const flows = [];
+  const add = (date, income, spending, tithe) => { if (date) flows.push({ date, income, spending, tithe }); };
+  lawnEvents.forEach(j => {
+    if (j.status === 'cashed') {
+      const amt = effectiveEarnings(j);
+      add(j.dateEnd || j.date, amt, 0, j.titheDeductible ? amt * 0.1 : 0);
+    } else if (j.status === 'paid') {
+      const amt = eventAmount(j);
+      const eligible = j.titheDeductible !== false && (j.paymentMethod === 'bank' || j.paymentMethod === 'cash');
+      add(j.date, amt, 0, eligible ? amt * 0.1 : 0);
+    }
+  });
+  otherMoney.forEach(e => {
+    if (e.type === 'transfer') return;
+    const amt = parseFloat(e.amount) || 0;
+    if (!amt) return;
+    if (e.type === 'expense') { if (e.desc !== 'Tithe') add(e.date, 0, amt, 0); }
+    else add(e.date, amt, 0, e.type === 'income' && e.titheDeductible !== false ? amt * 0.1 : 0);
+  });
+  return flows;
+}
+
+// How many weeks of history to learn from: as far back as the goal is ahead (4 to 13 weeks), and no more than exists.
+function goalWindowWeeks(daysLeft, historyWeeks) {
+  const wanted = Math.min(GOAL_MAX_WEEKS, Math.max(GOAL_MIN_WEEKS, Math.ceil(daysLeft / 7)));
+  return { wanted, weeks: Math.min(wanted, historyWeeks) };
+}
+
+// Pure calculation (no page access): goal {amount, date}, today's date, the dated flows, and net cash right now.
+function goalPlan(goal, today, flows, netNow) {
+  const todayNum = isoDayNum(today);
+  const daysLeft = isoDayNum(goal.date) - todayNum;
+  if (!(daysLeft >= 1)) return { error: 'past' };
+  const past = flows.filter(f => f.date <= today);
+  if (!past.length) return { error: 'no-data' };
+  const first = past.reduce((m, f) => Math.min(m, isoDayNum(f.date)), Infinity);
+  const historyWeeks = Math.floor((todayNum - first + 1) / 7);
+  if (historyWeeks < GOAL_MIN_HISTORY_WEEKS) return { error: 'little-data' };
+  const { wanted, weeks } = goalWindowWeeks(daysLeft, historyWeeks);
+  // whole 7-day blocks counting back from today: block 0 = the last 7 days
+  const inc = Array(weeks).fill(0), oth = Array(weeks).fill(0), tit = Array(weeks).fill(0);
+  past.forEach(f => {
+    const k = Math.floor((todayNum - isoDayNum(f.date)) / 7);
+    if (k >= 0 && k < weeks) { inc[k] += f.income; oth[k] += f.spending; tit[k] += f.tithe; }
+  });
+  const sum = a => a.reduce((s, v) => s + v, 0);
+  const incAvg = sum(inc) / weeks, othAvg = sum(oth) / weeks, titAvg = sum(tit) / weeks;
+  const net = inc.map((v, i) => v - oth[i] - tit[i]);
+  const netAvg = sum(net) / weeks;
+  const sd = Math.sqrt(sum(net.map(v => (v - netAvg) ** 2)) / (weeks - 1));
+  const W = daysLeft / 7;                                   // weeks from today to the goal date
+  const projected = netNow + W * netAvg;
+  // likely range: the weeks ahead vary like the weeks behind, and the average itself is only an estimate
+  const spread = GOAL_T80[weeks - 1] * sd * Math.sqrt(W * (1 + W / weeks));
+  // earning more also raises tithe, so the income needed is grossed up by the tithe share of income
+  const titheShare = incAvg > 0 ? titAvg / incAvg : 0.1;
+  const needIncome = (othAvg + (goal.amount - netNow) / W) / (1 - titheShare);
+  return {
+    weeks, wanted, historyWeeks, daysLeft, W,
+    windowStart: addDaysISO(today, -(7 * weeks - 1)), windowEnd: today,
+    incAvg, spendAvg: othAvg + titAvg, netAvg,
+    projected, low: projected - spread, high: projected + spread,
+    needIncome, extra: needIncome - incAvg, onTrack: projected >= goal.amount, surplus: projected - goal.amount
+  };
+}
+
+// Money still owed to you (not in Net cash until it is paid).
+function goalOwed() {
+  return lawnEvents.reduce((s, j) => {
+    if (j.status === 'unpaid' || j.status === 'check') return s + eventAmount(j);
+    if (j.status === 'uncashed') return s + effectiveEarnings(j);
+    return s;
+  }, 0);
+}
+
+function goalCardsHTML(goal) {
+  const plan = goalPlan(goal, todayISO(), goalFlows(), lastNetCash);
+  if (plan.error === 'past') return '<div class="goal-msg">The goal date has passed. Pick a new date to see a projection.</div>';
+  if (plan.error) return `<div class="goal-msg">Not enough history yet. This needs at least ${GOAL_MIN_HISTORY_WEEKS} weeks of income and spending records.</div>`;
+  const owed = goalOwed();
+  const projected = `<div class="metric ${plan.onTrack ? 'green' : 'amber'}"><div class="metric-label">Net cash on ${fmt(goal.date)}</div><div class="metric-value">${usd(plan.projected)}</div><div class="metric-sub">at your recent pace · likely ${usd(plan.low)} to ${usd(plan.high)}</div></div>`;
+  const needed = plan.onTrack
+    ? `<div class="metric green"><div class="metric-label">To reach ${usd(goal.amount)}</div><div class="metric-value">On track</div><div class="metric-sub">no extra needed; at this pace you pass it by ${usd(plan.surplus)}</div></div>`
+    : `<div class="metric blue"><div class="metric-label">To reach ${usd(goal.amount)}</div><div class="metric-value">+${usd(plan.extra)} / week</div><div class="metric-sub">earn ${usd(plan.needIncome)}/week instead of ${usd(plan.incAvg)}</div></div>`;
+  const note = `Based on the last ${plan.weeks} weeks (${fmt(plan.windowStart)} to ${fmt(plan.windowEnd)}): earning ${usd(plan.incAvg)}/week and spending ${usd(plan.spendAvg)}/week, tithe included.`
+    + (plan.weeks < plan.wanted ? ' That is all the history there is.' : '')
+    + (owed > 0 ? ` Not counted: ${usd(owed)} still owed to you.` : '');
+  return `<div class="goal-grid">${projected}${needed}</div><div class="goal-note">${note}</div>`;
+}
+
+function renderGoal() {
+  const res = document.getElementById('goal-results');
+  if (!res) return;
+  const amt = document.getElementById('goal-amount'), dt = document.getElementById('goal-date');
+  if (netCashGoal) {                                  // show the saved goal, unless it is being typed over right now
+    if (document.activeElement !== amt) amt.value = netCashGoal.amount;
+    if (document.activeElement !== dt) dt.value = isoToDisplay(netCashGoal.date);
+  }
+  document.getElementById('goal-clear').style.display = netCashGoal ? '' : 'none';
+  res.innerHTML = netCashGoal
+    ? goalCardsHTML(netCashGoal)
+    : '<div class="goal-msg">Enter a target and a date to see where your current habits would take you, and what it takes to get there.</div>';
+}
+
+function setGoal() {
+  const amountText = document.getElementById('goal-amount').value.trim();
+  const dateText = document.getElementById('goal-date').value.trim();
+  if (!amountText || !dateText) return;               // wait until both are filled in
+  const amount = parseFloat(amountText);
+  if (!isFinite(amount) || amount < 0) { alert('Enter the net cash you are aiming for, like 5000.'); return; }
+  const date = parseFlexibleDate(dateText);
+  if (!date) { badDate(); return; }
+  netCashGoal = { amount: Math.round(amount * 100) / 100, date };
+  renderGoal();
+  saveGoal();
+}
+
+async function saveGoal() {
+  if (!currentUser || testMode) return;
+  try { await trackWrite(() => userDoc().set({ netCashGoal }, { merge: true })); }
+  catch (e) { console.error('Could not save the goal:', e); toast('Could not save the goal. Check your connection.'); }
+}
+
+async function clearGoal() {
+  netCashGoal = null;
+  document.getElementById('goal-amount').value = '';
+  document.getElementById('goal-date').value = '';
+  renderGoal();
+  if (!currentUser || testMode) return;
+  try { await trackWrite(() => userDoc().set({ netCashGoal: firebase.firestore.FieldValue.delete() }, { merge: true })); }
+  catch (e) { console.error('Could not clear the goal:', e); toast('Could not clear the goal. Check your connection.'); }
+}
+
+// The phone shows the goal read-only (the goal is set on the computer).
+function mobileGoalHTML() { return netCashGoal ? goalCardsHTML(netCashGoal) : ''; }
+/*GOAL-END*/
+
 function render() {
   renderJobsGrid();
   if (currentJobId) renderClients();
@@ -5162,6 +5338,7 @@ function render() {
     ${summaryCashAndBankHTML(balances)}
   `;
 
+renderGoal();
 renderPaidEvents();
 renderWishlist();
 renderFundsDistribution();
@@ -7423,7 +7600,6 @@ let odometerLog = []; // { id: 'YYYY-MM-DD', date: same, odometer: number }
 let pendingOdometerWrites  = new Set();
 let pendingOdometerDeletes = new Set();
 let carChartState = null; // set on first openCarJob() — { start, end, bars }
-let carTargetDate = null; // breakeven date picker — local UI state, not persisted
 
 function getOdometerEntry(date) { return odometerLog.find(o => o.date === date); }
 
@@ -7470,7 +7646,7 @@ function deleteOdometerReading(date) {
   save(); renderCarView(); toast('Reading deleted');
 }
 
-// ── Car pocket (optional — the breakeven figure needs one linked) ──────
+// ── Car pocket (optional) ──────
 function carPocket() { return pockets.find(p => p.linkedJob === 'car') || null; }
 
 // Car expenses draw down the linked pocket the moment they're logged —
@@ -7687,22 +7863,6 @@ function dailyMileageDeltas() {
   return deltas;
 }
 
-// Car-tagged recurring rules (insurance/registration) whose next occurrence
-// is due on/before `beforeDate` but hasn't generated an actual entry yet —
-// the "expected/pending bills" the breakeven figure needs to hold back.
-function carPendingBills(beforeDate) {
-  // Every occurrence of each recurring car bill that falls on or before beforeDate — a weekly bill
-  // counts once per week, not just once.
-  const end = isoDayNum(beforeDate);
-  return roundCents(recurringRules
-    .filter(r => r.active && r.job === 'car' && r.nextDate && r.nextDate <= beforeDate)
-    .reduce((sum, r) => {
-      const every = Math.max(1, parseInt(r.intervalDays, 10) || 1);
-      const times = Math.min(400, Math.floor((end - isoDayNum(r.nextDate)) / every) + 1);
-      return sum + (parseFloat(r.amount) || 0) * times;
-    }, 0));
-}
-
 // Average MPG (needs 2+ fill-ups with a matching odometer reading on both
 // dates to get a mileage delta) and the most recent $/gallon. Returns null
 // rather than guessing when there isn't enough logged data.
@@ -7778,27 +7938,10 @@ function milesSinceLastMaintenance(type) {
   return { miles: current.odometer - lastOdo.odometer, lastDate: entries[0].date };
 }
 
-// The breakeven figure: how many miles are left in the Car pocket before
-// `targetDate`, after holding back bills expected to land before then.
-// Returns { error } instead of a number for every state this can't answer
-// honestly (no pocket linked, no fuel data) rather than guessing.
-function carMilesLeft(targetDate) {
-  const pocket = carPocket();
-  if (!pocket) return { error: 'no-pocket' };
-  const fuel = carFuelStats();
-  if (!fuel || fuel.mpg == null || !fuel.pricePerGallon) return { error: 'no-fuel-data' };
-  const pending = carPendingBills(targetDate || todayISO());
-  const available = Math.max(0, (pocket.balance || 0) - pending);
-  const costPerMile = fuel.pricePerGallon / fuel.mpg;
-  if (!costPerMile) return { error: 'no-fuel-data' };
-  return { miles: available / costPerMile, available, costPerMile, pending, pocketBalance: pocket.balance || 0 };
-}
-
 // ── Car view (open/close, mirrors openCaIt/closeCaIt) ──────────────────
 function openCarJob() {
   currentJobId = 'car';
   if (!carChartState) carChartState = defaultChartRange();
-  if (!carTargetDate) carTargetDate = addDaysISO(todayISO(), 14);
   document.getElementById('main-view').style.display = 'none';
   document.getElementById('car-view').style.display = 'block';
   renderCarView();
@@ -7825,33 +7968,6 @@ function setCarChartRange() {
   const bars = parseInt(document.getElementById('car-chart-bars').value, 10);
   if (bars > 0) carChartState.bars = bars;
   renderCarView();
-}
-
-function setCarTargetDate() {
-  const v = parseFlexibleDate(document.getElementById('car-target-date').value);
-  if (!v) { badDate(); return; }
-  carTargetDate = v;
-  renderCarView();
-}
-
-function renderCarBreakeven() {
-  const wrap = document.getElementById('car-breakeven-wrap');
-  if (!wrap) return;
-  const result = carMilesLeft(carTargetDate);
-  if (result.error === 'no-pocket') {
-    wrap.innerHTML = '<div class="empty-state">Link a pocket to Car (in Pockets) to get a miles-left figure.</div>';
-    return;
-  }
-  if (result.error === 'no-fuel-data') {
-    wrap.innerHTML = '<div class="empty-state">Not enough data yet — log at least two gas fill-ups (with odometer readings on those dates) to calculate this.</div>';
-    return;
-  }
-  wrap.innerHTML = `
-    <div class="metric ${result.miles >= 0 ? 'green' : 'red'}">
-      <div class="metric-label">Miles left before ${fmt(carTargetDate)}</div>
-      <div class="metric-value">${Math.max(0, Math.round(result.miles)).toLocaleString()}</div>
-      <div class="metric-sub">$${result.available.toFixed(2)} available ÷ $${result.costPerMile.toFixed(3)}/mi${result.pending > 0 ? ` (after $${result.pending.toFixed(2)} in bills due by then)` : ''}</div>
-    </div>`;
 }
 
 function renderCarCategorySummary() {
@@ -7960,7 +8076,6 @@ function renderCarView() {
   document.getElementById('car-chart-start').value = isoToDisplay(carChartState.start);
   document.getElementById('car-chart-end').value = isoToDisplay(carChartState.end);
   document.getElementById('car-chart-bars').value = carChartState.bars;
-  document.getElementById('car-target-date').value = isoToDisplay(carTargetDate);
   document.getElementById('car-odo-job').innerHTML = '<option value="">— none —</option>' + carOdoJobOptionsHtml();
   document.getElementById('car-mi-oilChange').value = carMaintenanceIntervals.oilChange;
   document.getElementById('car-mi-tires').value = carMaintenanceIntervals.tires;
@@ -7974,7 +8089,6 @@ function renderCarView() {
   renderCarCategorySummary();
   renderOdometerList();
   renderCarExpenseList();
-  renderCarBreakeven();
   renderMaintenanceDue();
   renderMilesByJob();
   renderOdoStaleness();
@@ -10296,6 +10410,7 @@ function renderMobileOverview(d) {
       <button type="button" class="pill-btn" onclick="setLastBankCompareToday()">Set to Today</button>
     </div>
     <div class="metric green"><div class="metric-label">Net cash</div><div class="metric-value">$${d.netCash.toFixed(2)}</div><div class="metric-sub">paid + payroll + income − expenses − tithe</div></div>
+    ${mobileGoalHTML()}
     <div class="metric amber"><div class="metric-label">Owed to you</div><div class="metric-value">$${(d.unpaid+d.check+d.itUncashed).toFixed(2)}</div><div class="metric-sub">${owedParts.join(' · ') || '&nbsp;'}</div></div>
     <div class="metric blue"><div class="metric-label">Total earned</div><div class="metric-value">$${(d.paidJobs+d.itCashed+d.income).toFixed(2)}</div><div class="metric-sub">events + payroll + other income</div></div>
     <div class="metric red"><div class="metric-label">Expenses</div><div class="metric-value">$${d.expenses.toFixed(2)}</div><div class="metric-sub">&nbsp;</div></div>
@@ -10391,14 +10506,9 @@ function renderMobileJobs() {
     html += `<div class="m-section-label">${getJob('car').label}</div>`;
     const catTotals = carChartState ? carExpensesByCategory(carChartState.start, carChartState.end) : carExpensesByCategory(addDaysISO(todayISO(), -180), todayISO());
     const catSum = Object.values(catTotals).reduce((s, v) => s + v, 0);
-    const breakeven = carMilesLeft(carTargetDate || addDaysISO(todayISO(), 14));
     html += `<div class="m-card">
       <div class="m-card-row"><div class="m-card-title">Car costs (this range)</div><div class="m-card-value">$${catSum.toFixed(2)}</div></div>
       <div class="m-card-sub">Gas $${catTotals.gas.toFixed(2)} · Insurance $${catTotals.insurance.toFixed(2)} · Maint. $${catTotals.maintenance.toFixed(2)} · Reg. $${catTotals.registration.toFixed(2)}</div>
-    </div>
-    <div class="m-card">
-      <div class="m-card-row"><div class="m-card-title">Miles left</div><div class="m-card-value">${breakeven.error ? '—' : Math.max(0, Math.round(breakeven.miles)).toLocaleString()}</div></div>
-      <div class="m-card-sub">${breakeven.error === 'no-pocket' ? 'Link a pocket to Car on desktop' : breakeven.error === 'no-fuel-data' ? 'Not enough fill-up data yet' : 'Add expenses, log odometer readings, and pick a date on desktop'}</div>
     </div>`;
   }
 
