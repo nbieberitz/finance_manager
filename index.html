@@ -1334,6 +1334,10 @@ textarea.backup-input { resize: vertical; min-height: 110px; line-height: 1.5; }
   max-height: 88vh; overflow-y: auto;
 }
 .modal-box.modal-wide { max-width: 560px; }
+/* Pop-ups never hand their scrolling on to the page behind them */
+.modal-overlay, .modal-box, #generic-modal-root, #payment-modal, #payment-modal > div, #pocket-congrats-modal,
+#purchase-celebration, #backup-passphrase-modal, #restore-modal, .backup-modal-box, #restore-preview-screen,
+#restore-preview-screen .rp-body { overscroll-behavior: contain; }
 .modal-title { font-family: 'Syne', sans-serif; font-size: 14px; font-weight: 600; color: var(--text); display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .modal-desc { font-family: 'Inter', sans-serif; font-size: 12px; color: var(--text-muted); line-height: 1.5; }
 .modal-actions { display: flex; gap: 8px; justify-content: flex-end; }
@@ -5420,6 +5424,39 @@ function unlockPageScroll() {
   document.body.style.paddingRight = pageScrollLock.paddingRight;
   pageScrollLock = null;
 }
+
+/*POPUP-LOCK-START*/
+// ── Every pop-up locks the page behind it ─────────────────
+// While any pop-up is showing, the page behind it must not scroll (scrolling past the top or bottom of a
+// pop-up used to move the page instead). This watches all the pop-ups and keeps the page locked for as long
+// as at least one is showing. Nothing else has to remember to lock or unlock, so no pop-up can leave the
+// page stuck. (Pop-ups are shown and hidden by switching their display between flex and none.)
+const POPUP_SELECTOR = '.modal-overlay, #generic-modal-root, #payment-modal, #pocket-congrats-modal, #purchase-celebration, ' +
+                       '#backup-passphrase-modal, #restore-modal, #restore-preview-screen, #full-history-modal, #ie-full-modal';
+function popupIsShowing(el) {
+  return el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden';   // false if it, or anything around it, is display:none
+}
+function syncPageScrollLock() {
+  if ([...document.querySelectorAll(POPUP_SELECTOR)].some(popupIsShowing)) lockPageScroll(); else unlockPageScroll();
+}
+function initPopupScrollLock() {
+  const watch = new MutationObserver(syncPageScrollLock);
+  const attach = el => { for (let a = el; a && a !== document.documentElement; a = a.parentElement) watch.observe(a, { attributes: true, attributeFilter: ['style', 'class', 'hidden'] }); };   // the pop-up, and whatever it sits inside
+  document.querySelectorAll(POPUP_SELECTOR).forEach(attach);
+  new MutationObserver(muts => {                       // a pop-up added to the page later
+    muts.forEach(m => m.addedNodes.forEach(n => {
+      if (n.nodeType !== 1) return;
+      if (n.matches(POPUP_SELECTOR)) attach(n);
+      n.querySelectorAll(POPUP_SELECTOR).forEach(attach);
+    }));
+    syncPageScrollLock();
+  }).observe(document.body, { childList: true });
+  new MutationObserver(syncPageScrollLock).observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });   // e.g. quick mode switching on
+  syncPageScrollLock();
+}
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', initPopupScrollLock);
+else initPopupScrollLock();
+/*POPUP-LOCK-END*/
 
 async function openFullHistory() {
   fhPageEntries = [];
