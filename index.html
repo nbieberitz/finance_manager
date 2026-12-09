@@ -3460,7 +3460,7 @@ const JOBS = [
   { id: 'ca_it', kind: 'periodic_income', label: 'CA – IT', icon: '<svg viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"/><path d="M8 21h8M12 17v4"/></svg>' },
   { id: 'car', kind: 'vehicle', label: 'Car', config: { titheMode: 'never' }, icon: '<svg viewBox="0 0 24 24"><path d="M14 16H9m10 0h3v-3.15a1 1 0 0 0-.84-.99L16 11l-2.7-3.6a1 1 0 0 0-.8-.4H5.24a2 2 0 0 0-1.8 1.1l-.8 1.63A6 6 0 0 0 2 12.42V16h2"/><circle cx="6.5" cy="16.5" r="2.5"/><circle cx="16.5" cy="16.5" r="2.5"/></svg>' },
   { id: 'work_for_moores', kind: 'client_service', label: 'Work for Moores', config: { noClients: true, defaultStatus: 'paid' }, icon: '<svg viewBox="0 0 24 24"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 7V5a2 2 0 00-2-2h-4a2 2 0 00-2 2v2"/></svg>' },
-  { id: 'doordash', kind: 'client_service', label: 'DoorDash', config: { noClients: true, defaultStatus: 'paid', lockStatus: true, titheToggle: true, odometerFields: true }, icon: '<svg viewBox="0 0 24 24"><path d="M6 8h12l1 12H5L6 8z"/><path d="M9 8V6a3 3 0 016 0v2"/></svg>' }
+  { id: 'doordash', kind: 'client_service', label: 'DoorDash', config: { noClients: true, defaultStatus: 'unpaid', lockStatus: true, titheToggle: true, odometerFields: true }, icon: '<svg viewBox="0 0 24 24"><path d="M6 8h12l1 12H5L6 8z"/><path d="M9 8V6a3 3 0 016 0v2"/></svg>' }
 ];
 
 // ── Per-account job enablement + Firestore-defined custom job types ──
@@ -4978,7 +4978,7 @@ function renderOpenEventsFlat(wrap) {
     .sort((a,b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id));
   if (!open.length) { wrap.innerHTML = '<div class="empty-state">No open events.</div>'; return; }
   const owed = open.reduce((s,j) => s + eventAmount(j), 0);
-  wrap.innerHTML = `<div class="section-header static"><div class="section-title">Open events</div><div class="header-actions"><span class="mono" style="font-size:11px;color:var(--text-faint)">${open.length} · $${owed.toFixed(2)} owed</span></div></div>
+  wrap.innerHTML = `<div class="section-header static"><div class="section-title">${currentJobId === 'doordash' ? 'Unpaid events' : 'Open events'}</div><div class="header-actions"><span class="mono" style="font-size:11px;color:var(--text-faint)">${open.length} · $${owed.toFixed(2)} owed</span></div></div>
   <div class="table-wrap"><table>
     <thead><tr><th style="width:32px"><input type="checkbox" onchange="this.closest('table').querySelectorAll('.event-cb').forEach(c => c.checked = this.checked); updateBulkBar()" style="cursor:pointer;width:13px;height:13px;accent-color:var(--green)" /></th><th>Date</th><th>Event</th><th>Amount</th><th>Status</th><th></th></tr></thead>
     <tbody>${open.map(j => `
@@ -4991,7 +4991,7 @@ function renderOpenEventsFlat(wrap) {
         <td><div class="row-actions">
           <button class="act-btn repeat" onclick="quickRepeatEvent('${j.id}')" title="Add another event for today, same amount">↻ repeat</button>
           <button class="act-btn edit" onclick="editEvent('${j.id}')">edit</button>
-          <button class="act-btn success" onclick="markPaid('${j.id}')">mark paid</button>
+          ${currentJobId === 'doordash' ? '' : `<button class="act-btn success" onclick="markPaid('${j.id}')">mark paid</button>`}
         </div></td>
       </tr>`).join('')}</tbody></table></div>`;
 }
@@ -5376,7 +5376,7 @@ function unpayEvent(id) {
   const j = lawnEvents.find(j => j.id === id);
   if (!j) return;
   reversePocketAllocations(j, 'payment undone');
-  lawnEvents = lawnEvents.map(jb => jb.id === id ? {...jb, status: 'unpaid', paymentMethod: null, paymentAmount: null, bankSplits: null, pocketAllocations: []} : jb);
+  lawnEvents = lawnEvents.map(jb => jb.id === id ? {...jb, status: 'unpaid', paymentMethod: null, paymentAmount: null, bankSplits: null, pocketAllocations: [], payId: null, payStart: null, payEnd: null, paidOn: null} : jb);
   pendingEventWrites.add(id);
   logHistory('add', `Restored event to unpaid — ${j.client} on ${fmt(j.date)} ($${money(eventAmount(j))})`, { job: currentJobId });
   save(); render(); reopenPanel(j.client); toast('Event moved back to unpaid ✓');
@@ -5384,6 +5384,7 @@ function unpayEvent(id) {
 
 function renderPaidEvents() {
   if (!currentJobId) return;
+  if (currentJobId === 'doordash') return renderDoorDashPaid();
   const paid = lawnEvents.filter(j => jobOf(j) === currentJobId && j.status === 'paid').sort((a,b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id));
   const total = paid.reduce((s,j) => s + eventAmount(j), 0);
   const summary = document.getElementById('paid-events-summary');
@@ -5403,6 +5404,115 @@ function renderPaidEvents() {
         </div></td>
       </tr>`).join('')}
     </tbody></table></div>`;
+}
+
+// ── DoorDash weekly payouts ───────────────────────────────
+// DoorDash events start Unpaid and get paid together as one payout (a Mon–Sun week). Paid events carry
+// payId / payStart / payEnd / paidOn; older paid ones without them show grouped by the Mon–Sun week of their date.
+const MONTH_NAMES = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+function payWeekStart(iso) { const [y, m, d] = iso.split('-').map(Number), dt = new Date(y, m - 1, d); dt.setDate(d - ((dt.getDay() + 6) % 7)); return localISO(dt); }
+function lastFullPayWeek() { const s = addDaysISO(payWeekStart(todayISO()), -7); return [s, addDaysISO(s, 6)]; }
+function payRange(s, e) { const a = s.split('-').map(Number), b = e.split('-').map(Number); return `${MONTH_NAMES[a[1]-1]} ${a[2]} - ${a[1] === b[1] ? '' : MONTH_NAMES[b[1]-1] + ' '}${b[2]}`; }
+const openPayGroups = new Set();
+function togglePay(k) { if (openPayGroups.has(k)) openPayGroups.delete(k); else openPayGroups.add(k); renderPaidEvents(); }
+
+function renderDoorDashPaid() {
+  const paid = lawnEvents.filter(j => jobOf(j) === 'doordash' && j.status === 'paid').sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id));
+  const g = {};
+  paid.forEach(j => { const s = j.payStart || payWeekStart(j.date), k = j.payId || 'w' + s; (g[k] = g[k] || { k, s, e: j.payEnd || addDaysISO(s, 6), ev: [] }).ev.push(j); });
+  const groups = Object.values(g).sort((a, b) => b.e.localeCompare(a.e));
+  const total = paid.reduce((t, j) => t + eventAmount(j), 0);
+  const sum = document.getElementById('paid-events-summary');
+  if (sum) sum.textContent = paid.length ? `${groups.length} payout${groups.length > 1 ? 's' : ''} · ${paid.length} event${paid.length > 1 ? 's' : ''} · $${total.toFixed(2)}` : '';
+  const wrap = document.getElementById('paid-events-wrap'); if (!wrap) return;
+  if (!paid.length) { wrap.innerHTML = '<div class="empty-state">No paid events yet — mark unpaid events paid and they land here.</div>'; return; }
+  const row = j => `<tr>
+    <td class="mono">${fmt(j.date)}</td>
+    <td>${j.client}${j.title ? `<div style="font-size:10px;color:var(--text-faint);margin-top:2px">${j.title}</div>` : ''}${(j.miles || j.titheDeductible === false) ? `<div style="font-size:10px;color:var(--text-faint);margin-top:2px">${[j.miles ? j.miles + ' mi' : '', j.titheDeductible === false ? 'no tithe' : ''].filter(Boolean).join(' · ')}</div>` : ''}</td>
+    <td class="mono amount-pos">$${eventAmount(j).toFixed(2)}</td>
+    <td><div class="row-actions"><button class="act-btn success" onclick="unpayEvent('${j.id}')">undo</button></div></td></tr>`;
+  const older = paid.some(j => !j.payId);
+  wrap.innerHTML = (older ? `<div style="padding:8px 1.25rem;border-bottom:1px solid var(--border)"><button class="pill-btn" onclick="groupOlderDoorDash()">Group older paid events &amp; tidy their history</button></div>` : '') +
+    groups.map(x => {
+      const open = openPayGroups.has(x.k), tot = x.ev.reduce((t, j) => t + eventAmount(j), 0);
+      return `<div style="border-bottom:1px solid var(--border)">
+        <div onclick="togglePay('${x.k}')" style="display:flex;align-items:center;gap:10px;padding:12px 1.25rem;cursor:pointer">
+          <span style="color:var(--text-muted);width:12px">${open ? '▾' : '▸'}</span>
+          <span style="font-weight:500">DoorDash: ${payRange(x.s, x.e)}</span><span style="flex:1"></span>
+          <span class="mono" style="font-size:11px;color:var(--text-faint)">${x.ev.length} event${x.ev.length > 1 ? 's' : ''}</span>
+          <span class="mono amount-pos">$${tot.toFixed(2)}</span></div>
+        ${open ? `<div class="table-wrap"><table><tbody>${x.ev.map(row).join('')}</tbody></table></div>` : ''}</div>`;
+    }).join('');
+}
+
+// Pay-period popup: two dates, pre-filled with the last Monday–Sunday that has fully ended. Resolves [startISO, endISO] or null.
+function askPayPeriod(s, e) {
+  return new Promise(res => {
+    const o = document.createElement('div');
+    o.style.cssText = 'position:fixed;inset:0;background:rgba(11,13,11,0.88);backdrop-filter:blur(6px);z-index:9999;display:flex;align-items:center;justify-content:center';
+    o.innerHTML = `<div style="background:var(--surface-grad);border:1px solid var(--border-mid);border-radius:var(--radius-lg);padding:1.75rem 1.5rem;min-width:280px;display:flex;flex-direction:column;gap:12px">
+      <div style="font-family:'Syne',sans-serif;font-size:13px;font-weight:600;color:var(--text);letter-spacing:0.04em">What period is this payout for?</div>
+      <input id="pp-s" type="text" value="${isoToDisplay(s)}" placeholder="MM/DD/YYYY" />
+      <input id="pp-e" type="text" value="${isoToDisplay(e)}" placeholder="MM/DD/YYYY" />
+      <div style="display:flex;gap:8px"><button id="pp-ok" class="btn btn-ghost" style="flex:1;color:var(--green);border-color:var(--green-border)">Continue</button><button id="pp-no" class="btn btn-ghost" style="flex:1">Cancel</button></div></div>`;
+    document.body.appendChild(o);
+    const done = v => { o.remove(); res(v); };
+    o.querySelector('#pp-no').onclick = () => done(null);
+    o.querySelector('#pp-ok').onclick = () => {
+      const a = parseDateStrict(o.querySelector('#pp-s').value), b = parseDateStrict(o.querySelector('#pp-e').value);
+      if (!a || !b) return badPeriod();
+      if (b < a) return periodOrder();
+      done([a, b]);
+    };
+  });
+}
+
+// "mark selected as paid" on DoorDash: one period, one deposit, one history line.
+async function payoutSelected(checked) {
+  const jobs = checked.map(c => lawnEvents.find(j => j.id === c.dataset.id)).filter(Boolean);
+  if (!jobs.length) return;
+  const [ds, de] = lastFullPayWeek();
+  const period = await askPayPeriod(ds, de); if (!period) return;
+  const [ps, pe] = period;
+  const method = await promptPaymentMethod(); if (!method) return;
+  const total = jobs.reduce((t, j) => t + eventAmount(j), 0);
+  let batchSplits = [], per = {};
+  if (method === 'bank') {
+    batchSplits = await askBankSplit(total, { direction: 'in', title: 'Deposit into which account(s)?', spot: 'job:doordash' });
+    if (batchSplits === null) return;
+    if (batchSplits.length) { const a = allocateSplitsAcross(jobs.map(j => eventAmount(j)), batchSplits); jobs.forEach((j, k) => { per[j.id] = a[k]; }); }
+  }
+  const ids = jobs.map(j => j.id), payId = 'p' + Date.now(), allocs = {}, pocketIds = [];
+  jobs.forEach(j => { const a = applyPocketRules('doordash', eventAmount(j)); if (a.length) { allocs[j.id] = a; pocketIds.push(...a.map(x => x.pocketId)); } });
+  logHistory('paid', `Marked DoorDash paid — ${payRange(ps, pe)} — ${jobs.length} event${jobs.length > 1 ? 's' : ''} — $${money(total)} (${method}${acctSuffix(batchSplits)})`, {
+    bulkJobIds: ids, prevStatuses: Object.fromEntries(jobs.map(j => [j.id, j.status])), paymentMethod: method, paymentAmount: total, job: 'doordash', payId
+  });
+  lawnEvents = lawnEvents.map(j => ids.includes(j.id) ? { ...j, status: 'paid', paymentMethod: method, paymentAmount: eventAmount(j), bankSplits: per[j.id] || null, ...(allocs[j.id] ? { pocketAllocations: allocs[j.id] } : {}), payId, payStart: ps, payEnd: pe, paidOn: todayISO() } : j);
+  ids.forEach(id => pendingEventWrites.add(id));
+  save(); render(); updateBulkBar(); toast(`${jobs.length} events marked as paid ✓`);
+  if (pocketIds.length) await checkPocketsForGoalCompletion(pocketIds);
+}
+
+// One-time tidy for DoorDash events paid the old way: tag them with their Mon–Sun week and swap their separate
+// "Added event" history lines for one line per week. (Undo anything that should be unpaid first.)
+async function groupOlderDoorDash() {
+  const old = lawnEvents.filter(j => jobOf(j) === 'doordash' && j.status === 'paid' && !j.payId);
+  if (!old.length) return;
+  if (!confirm(`Group ${old.length} older paid DoorDash event${old.length > 1 ? 's' : ''} by Mon–Sun week and replace their separate history lines with one line per week?\n\nUndo anything that should be unpaid first.`)) return;
+  try { if (typeof ensureHistoryReady === 'function') await ensureHistoryReady(); } catch (e) {}
+  const weeks = {}, used = new Set(); let dropped = 0;
+  old.forEach(j => { const w = payWeekStart(j.date); (weeks[w] = weeks[w] || []).push(j); });
+  for (const [s, ev] of Object.entries(weeks)) {
+    const e = addDaysISO(s, 6), payId = 'p' + Date.now() + s, total = ev.reduce((t, j) => t + eventAmount(j), 0);
+    for (const j of ev) {
+      const h = historyLog.find(h => !used.has(h.id) && h.type === 'add' && getEntryJob(h) === 'doordash' && h.message.startsWith('Added event — DoorDash on ' + fmt(j.date)) && h.message.includes('$' + money(eventAmount(j)) + ')'));
+      if (h) { used.add(h.id); await dropHistoryLine(h.id); dropped++; }
+    }
+    lawnEvents = lawnEvents.map(j => ev.some(x => x.id === j.id) ? { ...j, payId, payStart: s, payEnd: e, paidOn: null } : j);
+    ev.forEach(j => pendingEventWrites.add(j.id));
+    logHistory('paid', `Marked DoorDash paid — ${payRange(s, e)} — ${ev.length} event${ev.length > 1 ? 's' : ''} — $${money(total)}`, { job: 'doordash', payId });
+  }
+  save(); render(); toast(`Grouped ${old.length} events · replaced ${dropped} history lines ✓`);
 }
 
 function renderHistory() {
@@ -5720,6 +5830,7 @@ function updateBulkBar() {
 async function bulkMarkPaid() {
   const checked = [...document.querySelectorAll('.event-cb:checked')];
   if (!checked.length) return;
+  if (currentJobId === 'doordash') return payoutSelected(checked);
   const method = await promptPaymentMethod(true);
   if (!method) return;
   const ids = checked.map(c => c.dataset.id);
@@ -5878,7 +5989,7 @@ async function undoPaid(hid) {
     h.bulkJobIds.forEach(jid => {
       const prev = h.prevStatuses?.[jid] || 'unpaid';
       reversePocketAllocations(lawnEvents.find(j=>j.id===jid), 'payment undone');
-      lawnEvents = lawnEvents.map(j=>j.id===jid ? {...j, status:prev, paymentMethod:null, paymentAmount:null, bankSplits:null, pocketAllocations:[]} : j);
+      lawnEvents = lawnEvents.map(j=>j.id===jid ? {...j, status:prev, paymentMethod:null, paymentAmount:null, bankSplits:null, pocketAllocations:[], payId:null, payStart:null, payEnd:null, paidOn:null} : j);
       pendingEventWrites.add(jid);
     });
     await dropHistoryLine(hid).catch(e => console.warn('Could not delete the history entry — the undo itself still goes through:', e));
@@ -10362,7 +10473,7 @@ async function quickStartOrEnd() {
   ]);
   if (!v) return;
   currentJobId = 'doordash';
-  document.getElementById('le-status').value = 'paid';
+  document.getElementById('le-status').value = 'unpaid'; // DoorDash is paid weekly, as one payout
   document.getElementById('le-date').value = isoToDisplay(s.date);
   document.getElementById('le-amount').value = String(v.amt);
   document.getElementById('le-title').value = '';
