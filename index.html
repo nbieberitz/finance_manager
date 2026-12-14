@@ -2091,13 +2091,18 @@ html.quick-mode #payment-modal > div, html.quick-mode #bank-split-modal .modal-b
             <input type="date" id="car-exp-date-picker" class="date-picker-hidden" onchange="applyDatePicker('car-exp-date')" tabindex="-1" />
           </div>
         </div>
-        <div><label>Amount ($)</label><input type="number" id="car-exp-amount" min="0" step="0.01" placeholder="0.00" /></div>
+        <div><label>Amount ($)</label><input type="number" id="car-exp-amount" min="0" step="0.01" placeholder="0.00" oninput="calcEstGallons()" /></div>
         <div id="car-exp-gallons-wrap"><label>Gallons</label><input type="number" id="car-exp-gallons" min="0" step="0.001" placeholder="e.g. 11.2" /></div>
         <div id="car-exp-odo-wrap"><label>Odometer today (optional)</label><input type="text" inputmode="numeric" pattern="[0-9]*" data-odo id="car-exp-odo" placeholder="logs it in one go" /></div>
         <div id="car-exp-full-wrap" style="display:flex;align-items:center;gap:8px;padding-top:22px">
           <input type="checkbox" id="car-exp-full" checked style="width:auto" />
           <label style="margin:0">Filled to full</label>
         </div>
+        <div id="car-exp-est-wrap" style="display:flex;align-items:center;gap:8px;padding-top:22px">
+          <input type="checkbox" id="car-exp-est" style="width:auto" onchange="toggleEstFill()" />
+          <label style="margin:0">Forgot to log it (estimate gallons)</label>
+        </div>
+        <div id="car-exp-ppg-wrap" style="display:none"><label>Price per gallon ($)</label><input type="number" id="car-exp-ppg" min="0" step="0.001" oninput="calcEstGallons()" /></div>
         <div id="car-exp-maint-type-wrap" style="display:none">
           <label>Type</label>
           <select id="car-exp-maint-type">
@@ -7831,15 +7836,66 @@ function updateMaintenanceInterval(type, value) {
   save(); renderCarView();
 }
 
+// ── Forgot-to-log fill-ups ─────────────────────────────────
+// Saved with estimated: true — gallons = total ÷ a $/gallon (default: your last real fill-up's), no odometer.
+// carFuelStats adds an estimated fill-up's gallons to the next real fill-up's, so two tanks of miles are
+// divided by two tanks of gas.
+function lastRealPPG() {
+  const f = otherMoney.filter(e => e.job === 'car' && e.category === 'gas' && e.gallons && !e.estimated).sort((a, b) => a.date.localeCompare(b.date));
+  const l = f[f.length - 1]; return l ? parseFloat(l.amount) / parseFloat(l.gallons) : null;
+}
+function toggleEstFill() {
+  updateCarExpenseFormFields();
+  if (!document.getElementById('car-exp-est').checked) return;
+  const p = lastRealPPG(), el = document.getElementById('car-exp-ppg');
+  if (!el.value && p) el.value = p.toFixed(3);
+  calcEstGallons();
+}
+function calcEstGallons() {
+  if (!document.getElementById('car-exp-est').checked) return;
+  const a = parseFloat(document.getElementById('car-exp-amount').value), p = parseFloat(document.getElementById('car-exp-ppg').value);
+  if (a > 0 && p > 0) document.getElementById('car-exp-gallons').value = (a / p).toFixed(3);
+}
+function startEstFill() {
+  document.getElementById('car-exp-category').value = 'gas';
+  document.getElementById('car-exp-est').checked = true;
+  toggleEstFill();
+  const a = document.getElementById('car-exp-amount'); a.focus(); a.scrollIntoView({ block: 'center' });
+}
+// After a real fill-up: if the miles since the previous real one are well over your usual miles per tank
+// (median of past full-to-full stretches, needs 3+), ask whether one was missed. True = wants to add one.
+function nudgeMissedFill(entry) {
+  const gas = otherMoney.filter(e => e.job === 'car' && e.category === 'gas' && e.gallons);
+  const reals = gas.filter(e => !e.estimated).sort((a, b) => a.date.localeCompare(b.date));
+  const i = reals.findIndex(e => e.id === entry.id); if (i < 1) return false;
+  const oN = getOdometerEntry(entry.date), oP = getOdometerEntry(reals[i - 1].date);
+  if (!oN || !oP || oN.odometer <= oP.odometer) return false;
+  if (gas.some(e => e.estimated && e.date >= reals[i - 1].date && e.date <= entry.date)) return false;
+  const segs = [];
+  for (let k = 1; k < i; k++) {
+    const a = getOdometerEntry(reals[k - 1].date), b = getOdometerEntry(reals[k].date);
+    if (a && b && b.odometer > a.odometer && reals[k - 1].filledToFull !== false && reals[k].filledToFull !== false) segs.push(b.odometer - a.odometer);
+  }
+  if (segs.length < 3) return false;
+  segs.sort((x, y) => x - y);
+  const typical = segs[Math.floor(segs.length / 2)], since = oN.odometer - oP.odometer;
+  if (since <= typical * 1.4) return false;
+  return confirm(`${since.toLocaleString()} mi since your last fill-up is well over your usual ~${Math.round(typical)} mi per tank. Did you miss logging one in between?\n\nOK = add an estimated fill-up now. Cancel = this is right as is.`);
+}
+
 function updateCarExpenseFormFields() {
   const cat = document.getElementById('car-exp-category').value;
   document.getElementById('car-exp-gallons-wrap').style.display = cat === 'gas' ? '' : 'none';
   document.getElementById('car-exp-odo-wrap').style.display = cat === 'gas' ? '' : 'none';
   document.getElementById('car-exp-full-wrap').style.display = cat === 'gas' ? '' : 'none';
   document.getElementById('car-exp-maint-type-wrap').style.display = cat === 'maintenance' ? '' : 'none';
+  const gas = cat === 'gas', est = gas && document.getElementById('car-exp-est').checked;
+  document.getElementById('car-exp-est-wrap').style.display = gas ? 'flex' : 'none';
+  document.getElementById('car-exp-ppg-wrap').style.display = est ? '' : 'none';
+  if (est) document.getElementById('car-exp-odo-wrap').style.display = 'none';
 }
 
-async function addCarExpense() {
+async function addCarExpense(opts = {}) {
   const category = document.getElementById('car-exp-category').value;
   const descRaw  = document.getElementById('car-exp-desc').value.trim();
   const date     = parseFlexibleDate(document.getElementById('car-exp-date').value);
@@ -7847,6 +7903,7 @@ async function addCarExpense() {
   const amount   = parseFloat(document.getElementById('car-exp-amount').value);
   const gallonsRaw = document.getElementById('car-exp-gallons').value;
   const filledToFull = document.getElementById('car-exp-full').checked;
+  const estimated = category === 'gas' && document.getElementById('car-exp-est').checked;
   const odoRaw = document.getElementById('car-exp-odo').value;
   const maintType = document.getElementById('car-exp-maint-type').value;
   if (isNaN(amount) || amount <= 0) { alert('Enter a valid amount greater than 0.'); return; }
@@ -7863,7 +7920,7 @@ async function addCarExpense() {
     id: 'o' + Date.now(), desc, date, type: 'expense', amount, method: 'bank',
     ...(carSplits.length ? { bankSplits: carSplits } : {}),
     job: 'car', category,
-    ...(category === 'gas' ? { gallons: parseFloat(gallonsRaw), filledToFull } : {}),
+    ...(category === 'gas' ? { gallons: parseFloat(gallonsRaw), filledToFull, ...(estimated ? { estimated: true } : {}) } : {}),
     ...(category === 'maintenance' && maintType ? { maintType } : {})
   };
   otherMoney.push(newEntry);
@@ -7873,7 +7930,7 @@ async function addCarExpense() {
   if (pocketDrawn > 0) newEntry.pocketDrawn = pocketDrawn;
   // A gas entry can log that same day's odometer reading in one go — see
   // upsertOdometerReading's silent option, so this is one save/render/toast.
-  if (category === 'gas' && odoRaw !== '' && !isNaN(parseInt(odoRaw, 10))) {
+  if (category === 'gas' && !estimated && odoRaw !== '' && !isNaN(parseInt(odoRaw, 10))) {
     upsertOdometerReading(date, parseInt(odoRaw, 10), { silent: true });
   }
   save(); render(); renderCarView();
@@ -7883,8 +7940,10 @@ async function addCarExpense() {
   document.getElementById('car-exp-gallons').value = '';
   document.getElementById('car-exp-odo').value = '';
   document.getElementById('car-exp-full').checked = true;
+  document.getElementById('car-exp-est').checked = false; document.getElementById('car-exp-ppg').value = ''; updateCarExpenseFormFields();
   toast('Car expense added ✓');
-  return true;
+  if (category === 'gas' && !estimated && !opts.quick && nudgeMissedFill(newEntry)) startEstFill();
+  return newEntry;
 }
 
 // Car expenses are deleted through the existing deleteOther() (shared with
@@ -7943,6 +8002,7 @@ function saveCarExpense(id) {
   if (old.category === 'gas') {
     const gallons = parseFloat(document.getElementById('cxe-gallons-' + id).value);
     if (isNaN(gallons) || gallons <= 0) { alert('Enter gallons for a gas fill-up.'); return; }
+    if (updated.estimated && gallons !== parseFloat(old.gallons)) updated.estimated = false; // a real figure replaces the estimate
     updated.gallons = gallons;
     updated.filledToFull = document.getElementById('cxe-full-' + id).checked;
   } else if (old.category === 'maintenance') {
@@ -8032,22 +8092,25 @@ function carFuelStats() {
     .slice()
     .sort((a, b) => a.date.localeCompare(b.date));
   if (!fills.length) return null;
-  const last = fills[fills.length - 1];
+  // $/gallon comes from the latest real fill-up (an estimated one just echoes an earlier price).
+  const real = fills.filter(f => !f.estimated);
+  const last = real.length ? real[real.length - 1] : fills[fills.length - 1];
   const pricePerGallon = parseFloat(last.amount) / parseFloat(last.gallons);
-  let totalMiles = 0, totalGallons = 0;
-  for (let i = 1; i < fills.length; i++) {
-    // A full-to-full pair is what makes "gallons at fill i = gallons used
-    // since fill i-1" true. If either side was a partial fill, filledToFull
-    // is false and that reference point is broken, so skip the pair rather
-    // than let a partial fill quietly skew MPG — the dollars still count
-    // toward category totals either way, just not this ratio.
-    if (fills[i - 1].filledToFull === false || fills[i].filledToFull === false) continue;
-    const odoA = getOdometerEntry(fills[i - 1].date);
-    const odoB = getOdometerEntry(fills[i].date);
-    if (odoA && odoB && odoB.odometer > odoA.odometer) {
-      totalMiles += odoB.odometer - odoA.odometer;
-      totalGallons += parseFloat(fills[i].gallons);
+  let totalMiles = 0, totalGallons = 0, prev = null, pool = 0, poolOk = true;
+  for (const f of fills) {
+    // Estimated (forgot-to-log) fill-ups have no odometer: their gallons join the next real fill-up's, so the
+    // miles for all those tanks are divided by all of that gas.
+    if (f.estimated) { pool += parseFloat(f.gallons); if (f.filledToFull === false) poolOk = false; continue; }
+    // A full-to-full pair is what makes "gallons at fill i = gallons used since the previous fill" true; a
+    // partial fill on either side breaks that, so skip the pair (the dollars still count elsewhere).
+    if (prev && poolOk && prev.filledToFull !== false && f.filledToFull !== false) {
+      const odoA = getOdometerEntry(prev.date), odoB = getOdometerEntry(f.date);
+      if (odoA && odoB && odoB.odometer > odoA.odometer) {
+        totalMiles += odoB.odometer - odoA.odometer;
+        totalGallons += parseFloat(f.gallons) + pool;
+      }
     }
+    prev = f; pool = 0; poolOk = true;
   }
   const mpg = totalGallons > 0 ? totalMiles / totalGallons : null;
   return { pricePerGallon, mpg };
@@ -8169,7 +8232,7 @@ function renderCarExpenseList() {
   if (!entries.length) { wrap.innerHTML = '<div class="empty-state">No car expenses in this range.</div>'; return; }
   const maintLabels = { oilChange: 'oil change', tires: 'tires', brakes: 'brakes', other: 'other' };
   wrap.innerHTML = entries.map(e => {
-    const note = e.gallons ? ` (${e.gallons} gal${e.filledToFull === false ? ', partial' : ''})`
+    const note = e.gallons ? ` (${e.estimated ? '≈' : ''}${e.gallons} gal${e.estimated ? ', estimated' : ''}${e.filledToFull === false ? ', partial' : ''})`
       : e.maintType ? ` (${maintLabels[e.maintType] || e.maintType})` : '';
     return `
     <div class="history-row" id="cxrow-${e.id}">
@@ -10396,6 +10459,7 @@ function renderQuick() {
     ${s ? `<div class="q-note">Doordash session in progress; Starting odometer: ${s.startOdometer}<br><a onclick="quickCancelSession()">Cancel session</a></div>` : ''}
     <button class="m-home-btn c-blue q-btn" onclick="quickLogOdo()">Log odometer</button>
     <button class="m-home-btn c-purple q-btn" onclick="quickGas()">Get Gas</button>
+    <button class="m-home-btn c-purple q-btn" onclick="quickMissedGas()">Forgot a fill-up</button>
     <a class="q-link" href="${location.pathname}">Open full site</a>`;
 }
 auth.onAuthStateChanged(() => renderQuick());
@@ -10495,8 +10559,29 @@ async function quickGas() { // same fields and steps as the Car page's gas fill-
   document.getElementById('car-exp-amount').value = String(v.amt);
   document.getElementById('car-exp-gallons').value = String(v.gal);
   document.getElementById('car-exp-odo').value = String(v.odo);
+  document.getElementById('car-exp-est').checked = false; updateCarExpenseFormFields();
   document.getElementById('car-exp-full').checked = true;
-  if (await addCarExpense()) quickConfirm('Entered ✓');
+  const ne = await addCarExpense({ quick: true });
+  if (ne) { quickConfirm('Entered ✓'); if (nudgeMissedFill(ne)) quickMissedGas(); }
+}
+
+async function quickMissedGas() { // a fill-up you forgot to log: price + days ago; gallons are estimated
+  if (!lastRealPPG()) { alert('Log at least one real fill-up first — the estimate needs a $/gallon to start from.'); return; }
+  const v = await quickAsk('Forgot a fill-up', [
+    { id: 'amt', label: 'Total price ($)', kind: 'num' },
+    { id: 'ago', label: 'Days ago (1 = yesterday)', kind: 'num' }
+  ]);
+  if (!v) return;
+  document.getElementById('car-exp-category').value = 'gas';
+  document.getElementById('car-exp-desc').value = '';
+  document.getElementById('car-exp-date').value = isoToDisplay(addDaysISO(todayISO(), -Math.round(v.ago)));
+  document.getElementById('car-exp-amount').value = String(v.amt);
+  document.getElementById('car-exp-ppg').value = '';
+  document.getElementById('car-exp-est').checked = true;
+  toggleEstFill();
+  document.getElementById('car-exp-full').checked = true;
+  if (await addCarExpense({ quick: true })) quickConfirm('Entered ✓');
+  else { document.getElementById('car-exp-est').checked = false; updateCarExpenseFormFields(); }
 }
 
 function mToggleSub(id) {
