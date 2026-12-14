@@ -5429,7 +5429,8 @@ function togglePay(k) { if (openPayGroups.has(k)) openPayGroups.delete(k); else 
 function renderDoorDashPaid() {
   const paid = lawnEvents.filter(j => jobOf(j) === 'doordash' && j.status === 'paid').sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id));
   const g = {};
-  paid.forEach(j => { const s = j.payStart || payWeekStart(j.date), k = j.payId || 'w' + s; (g[k] = g[k] || { k, s, e: j.payEnd || addDaysISO(s, 6), ev: [] }).ev.push(j); });
+  // One line per pay period: payouts that cover the same period (marked paid at different times) merge here.
+  paid.forEach(j => { const s = j.payStart || payWeekStart(j.date), e = j.payEnd || addDaysISO(s, 6), k = s + '_' + e; (g[k] = g[k] || { k, s, e, ev: [] }).ev.push(j); });
   const groups = Object.values(g).sort((a, b) => b.e.localeCompare(a.e));
   const total = paid.reduce((t, j) => t + eventAmount(j), 0);
   const sum = document.getElementById('paid-events-summary');
