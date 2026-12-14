@@ -4671,6 +4671,8 @@ function computeBalances() {
       if (j.status === 'cashed') addBank(bankSplitParts(j, effectiveEarnings(j)), 1);
       return;
     }
+    // DoorDash money moved to a card before the payout counts there right away (a paid event's bankSplits already include it)
+    if (j.status !== 'paid' && Array.isArray(j.advSplits)) addBank(j.advSplits.map(p => ({ acct: p.acct, amount: parseFloat(p.amount) || 0 })), 1);
     if (j.status !== 'paid' || !j.paymentMethod) return;
     const amt = eventAmount(j);
     if (j.paymentMethod === 'bank') addBank(bankSplitParts(j, amt), 1);
@@ -4986,7 +4988,7 @@ function renderOpenEventsFlat(wrap) {
     .sort((a,b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id));
   if (!open.length) { wrap.innerHTML = '<div class="empty-state">No open events.</div>'; return; }
   const owed = open.reduce((s,j) => s + eventAmount(j), 0);
-  wrap.innerHTML = `<div class="section-header static"><div class="section-title">${currentJobId === 'doordash' ? 'Unpaid events' : 'Open events'}</div><div class="header-actions"><span class="mono" style="font-size:11px;color:var(--text-faint)">${open.length} · $${owed.toFixed(2)} owed</span></div></div>
+  wrap.innerHTML = `<div class="section-header static"><div class="section-title">${currentJobId === 'doordash' ? 'Unpaid events' : 'Open events'}</div><div class="header-actions"><span class="mono" style="font-size:11px;color:var(--text-faint)">${open.length} · $${owed.toFixed(2)} owed</span>${currentJobId === 'doordash' ? doordashAdvanceBar() : ''}</div></div>
   <div class="table-wrap"><table>
     <thead><tr><th style="width:32px"><input type="checkbox" onchange="this.closest('table').querySelectorAll('.event-cb').forEach(c => c.checked = this.checked); updateBulkBar()" style="cursor:pointer;width:13px;height:13px;accent-color:var(--green)" /></th><th>Date</th><th>Event</th><th>Amount</th><th>Status</th><th></th></tr></thead>
     <tbody>${open.map(j => `
@@ -5473,6 +5475,53 @@ function askPayPeriod(s, e) {
   });
 }
 
+// ── Move unpaid DoorDash money to the card early ───────────
+// Recorded as advSplits [{acct, amount}] on the oldest unpaid events. computeBalances counts it in that account
+// while the events are unpaid; paying the week folds it into the events' bankSplits, so nothing is counted twice.
+const advAmt = j => (Array.isArray(j.advSplits) ? j.advSplits.reduce((t, p) => t + (parseFloat(p.amount) || 0), 0) : 0);
+function ddUnpaid() { return lawnEvents.filter(j => jobOf(j) === 'doordash' && j.status !== 'paid').sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id)); }
+function ddMovable() { return roundCents(ddUnpaid().reduce((t, j) => t + eventAmount(j) - advAmt(j), 0)); }
+function doordashAdvanceBar() {
+  const adv = roundCents(ddUnpaid().reduce((t, j) => t + advAmt(j), 0));
+  return (adv > 0 ? `<span class="mono" style="font-size:11px;color:var(--green)">· $${money(adv)} already on your card</span><button class="act-btn" onclick="undoCardMoves()">undo moves</button>` : '') +
+    `<button class="pill-btn" onclick="moveToCrimson()">Move to Crimson</button>`;
+}
+async function moveToCrimson() {
+  const avail = ddMovable();
+  if (avail <= 0) { alert('There is no unpaid DoorDash money left to move.'); return; }
+  const raw = prompt(`How much to move to your card now? (up to $${money(avail)})`, '');
+  if (raw === null) return;
+  const amount = roundCents(parseFloat(raw.replace(/[$,\s]/g, '')));
+  if (!(amount > 0) || amount > avail) { alert(`Enter an amount between $0.01 and $${money(avail)}.`); return; }
+  const spot = 'job:doordash-card';
+  if (!bankSpots[spot]) { const c = getBankAccounts().find(a => /crimson/i.test(a.name)); if (c) bankSpots[spot] = c.id; }
+  let splits = await askBankSplit(amount, { direction: 'in', title: 'Move it to which account?', spot });
+  if (splits === null) return;
+  if (!splits.length) splits = [{ acct: DEFAULT_ACCT_ID, amount }];
+  const ev = ddUnpaid();
+  let left = Math.round(amount * 100);
+  const takes = ev.map(j => { const t = Math.max(0, Math.min(left, Math.round((eventAmount(j) - advAmt(j)) * 100))); left -= t; return t / 100; });
+  const parts = allocateSplitsAcross(takes, splits);
+  ev.forEach((j, i) => {
+    if (!parts[i].length) return;
+    const m = {}; [...(j.advSplits || []), ...parts[i]].forEach(p => { m[p.acct] = roundCents((m[p.acct] || 0) + parseFloat(p.amount)); });
+    lawnEvents = lawnEvents.map(x => x.id === j.id ? { ...x, advSplits: Object.entries(m).map(([acct, a]) => ({ acct, amount: a })) } : x);
+    pendingEventWrites.add(j.id);
+  });
+  logHistory('add', `Moved $${money(amount)} of unpaid DoorDash earnings to ${splits.map(x => acctName(x.acct)).join(' + ')} early`, { job: 'doordash' });
+  save(); render(); toast('Moved to your card ✓');
+}
+function undoCardMoves() {
+  const ev = ddUnpaid().filter(j => advAmt(j) > 0);
+  if (!ev.length) return;
+  if (!confirm(`Undo all $${money(ev.reduce((t, j) => t + advAmt(j), 0))} moved to your card? It leaves that account's balance and goes back to plain unpaid.`)) return;
+  const ids = new Set(ev.map(j => j.id));
+  lawnEvents = lawnEvents.map(j => ids.has(j.id) ? { ...j, advSplits: null } : j);
+  ids.forEach(id => pendingEventWrites.add(id));
+  logHistory('add', 'Undid DoorDash early moves to your card', { job: 'doordash' });
+  save(); render();
+}
+
 // "mark selected as paid" on DoorDash: one period, one deposit, one history line.
 async function payoutSelected(checked) {
   const jobs = checked.map(c => lawnEvents.find(j => j.id === c.dataset.id)).filter(Boolean);
@@ -5480,17 +5529,22 @@ async function payoutSelected(checked) {
   const [ds, de] = lastFullPayWeek();
   const period = await askPayPeriod(ds, de); if (!period) return;
   const [ps, pe] = period;
-  const method = await promptPaymentMethod(); if (!method) return;
-  const total = jobs.reduce((t, j) => t + eventAmount(j), 0);
+  const adv = roundCents(jobs.reduce((t, j) => t + advAmt(j), 0));   // already moved to your card early
+  const method = adv > 0 ? 'bank' : await promptPaymentMethod(); if (!method) return;
+  const total = jobs.reduce((t, j) => t + eventAmount(j), 0), deposit = roundCents(total - adv);
   let batchSplits = [], per = {};
-  if (method === 'bank') {
-    batchSplits = await askBankSplit(total, { direction: 'in', title: 'Deposit into which account(s)?', spot: 'job:doordash' });
+  if (method === 'bank' && deposit > 0) {
+    batchSplits = await askBankSplit(deposit, { direction: 'in', title: adv > 0 ? `Deposit the other $${money(deposit)} into which account(s)?` : 'Deposit into which account(s)?', spot: 'job:doordash' });
     if (batchSplits === null) return;
-    if (batchSplits.length) { const a = allocateSplitsAcross(jobs.map(j => eventAmount(j)), batchSplits); jobs.forEach((j, k) => { per[j.id] = a[k]; }); }
+  }
+  if (method === 'bank' && (batchSplits.length || adv > 0)) {
+    const rem = jobs.map(j => roundCents(eventAmount(j) - advAmt(j)));
+    const a = deposit > 0 ? allocateSplitsAcross(rem, batchSplits.length ? batchSplits : [{ acct: DEFAULT_ACCT_ID, amount: deposit }]) : rem.map(() => []);
+    jobs.forEach((j, k) => { per[j.id] = [...(j.advSplits || []).map(p => ({ acct: p.acct, amount: roundCents(parseFloat(p.amount)) })), ...a[k]]; });
   }
   const ids = jobs.map(j => j.id), payId = 'p' + Date.now(), allocs = {}, pocketIds = [];
   jobs.forEach(j => { const a = applyPocketRules('doordash', eventAmount(j)); if (a.length) { allocs[j.id] = a; pocketIds.push(...a.map(x => x.pocketId)); } });
-  logHistory('paid', `Marked DoorDash paid — ${payRange(ps, pe)} — ${jobs.length} event${jobs.length > 1 ? 's' : ''} — $${money(total)} (${method}${acctSuffix(batchSplits)})`, {
+  logHistory('paid', `Marked DoorDash paid — ${payRange(ps, pe)} — ${jobs.length} event${jobs.length > 1 ? 's' : ''} — $${money(total)} (${method}${acctSuffix(batchSplits)})${adv > 0 ? ` — $${money(adv)} was already on your card` : ''}`, {
     bulkJobIds: ids, prevStatuses: Object.fromEntries(jobs.map(j => [j.id, j.status])), paymentMethod: method, paymentAmount: total, job: 'doordash', payId
   });
   lawnEvents = lawnEvents.map(j => ids.includes(j.id) ? { ...j, status: 'paid', paymentMethod: method, paymentAmount: eventAmount(j), bankSplits: per[j.id] || null, ...(allocs[j.id] ? { pocketAllocations: allocs[j.id] } : {}), payId, payStart: ps, payEnd: pe, paidOn: todayISO() } : j);
