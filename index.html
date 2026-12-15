@@ -5407,7 +5407,7 @@ function renderPaidEvents() {
     <tbody>${paid.map(j => `
       <tr>
         <td class="mono">${fmt(j.date)}</td>
-        <td>${j.client}${j.title ? `<div style="font-size:10px;color:var(--text-faint);margin-top:2px">${j.title}</div>` : ''}${(j.miles || j.titheDeductible === false) ? `<div style="font-size:10px;color:var(--text-faint);margin-top:2px">${[j.miles ? j.miles + ' mi' : '', j.titheDeductible === false ? 'no tithe' : ''].filter(Boolean).join(' · ')}</div>` : ''}</td>
+        <td>${j.client}${j.title ? `<div style="font-size:10px;color:var(--text-faint);margin-top:2px">${j.title}</div>` : ''}${(j.miles || j.titheDeductible === false) ? `<div style="font-size:10px;color:var(--text-faint);margin-top:2px">${[milesLabel(j), j.titheDeductible === false ? 'no tithe' : ''].filter(Boolean).join(' · ')}</div>` : ''}</td>
         <td class="mono amount-pos">$${eventAmount(j).toFixed(2)}</td>
         <td><div class="row-actions">
           <button class="act-btn success" onclick="unpayEvent('${j.id}')">undo</button>
@@ -5423,6 +5423,12 @@ const MONTH_NAMES = ['January','February','March','April','May','June','July','A
 function payWeekStart(iso) { const [y, m, d] = iso.split('-').map(Number), dt = new Date(y, m - 1, d); dt.setDate(d - ((dt.getDay() + 6) % 7)); return localISO(dt); }
 function lastFullPayWeek() { const s = addDaysISO(payWeekStart(todayISO()), -7); return [s, addDaysISO(s, 6)]; }
 function payRange(s, e) { const a = s.split('-').map(Number), b = e.split('-').map(Number); return `${MONTH_NAMES[a[1]-1]} ${a[2]} - ${a[1] === b[1] ? '' : MONTH_NAMES[b[1]-1] + ' '}${b[2]}`; }
+// "66 mi · 45,254 → 45,320": the miles plus the odometer range they came from (older events may only have miles)
+function milesLabel(j) {
+  if (!j.miles) return '';
+  const range = j.odoBefore != null && j.odoAfter != null ? ` · ${Number(j.odoBefore).toLocaleString()} → ${Number(j.odoAfter).toLocaleString()}` : '';
+  return `${j.miles} mi${range}`;
+}
 const openPayGroups = new Set();
 function togglePay(k) { if (openPayGroups.has(k)) openPayGroups.delete(k); else openPayGroups.add(k); renderPaidEvents(); }
 
@@ -5439,7 +5445,7 @@ function renderDoorDashPaid() {
   if (!paid.length) { wrap.innerHTML = '<div class="empty-state">No paid events yet — mark unpaid events paid and they land here.</div>'; return; }
   const row = j => `<tr>
     <td class="mono">${fmt(j.date)}</td>
-    <td>${j.client}${j.title ? `<div style="font-size:10px;color:var(--text-faint);margin-top:2px">${j.title}</div>` : ''}${(j.miles || j.titheDeductible === false) ? `<div style="font-size:10px;color:var(--text-faint);margin-top:2px">${[j.miles ? j.miles + ' mi' : '', j.titheDeductible === false ? 'no tithe' : ''].filter(Boolean).join(' · ')}</div>` : ''}</td>
+    <td>${j.client}${j.title ? `<div style="font-size:10px;color:var(--text-faint);margin-top:2px">${j.title}</div>` : ''}${(j.miles || j.titheDeductible === false) ? `<div style="font-size:10px;color:var(--text-faint);margin-top:2px">${[milesLabel(j), j.titheDeductible === false ? 'no tithe' : ''].filter(Boolean).join(' · ')}</div>` : ''}</td>
     <td class="mono amount-pos">$${eventAmount(j).toFixed(2)}</td>
     <td><div class="row-actions"><button class="act-btn success" onclick="unpayEvent('${j.id}')">undo</button></div></td></tr>`;
   wrap.innerHTML = groups.map(x => {
