@@ -2726,11 +2726,8 @@ html.quick-mode #payment-modal > div, html.quick-mode #bank-split-modal .modal-b
   <div class="m-screen" id="m-screen-home">
     <div class="m-home-header" id="m-home-header"><div class="m-logo" style="font-size:1.6rem">Finance Manager</div></div>
     <div class="m-home-summary" id="m-home-summary"></div>
+    <div class="m-home-trends" id="m-home-trends" style="padding:0.5rem 1.25rem 0.25rem"></div>
     <div class="m-home-grid">
-      <button class="m-home-btn c-accent" onclick="mShowPage('overview')">
-        <svg viewBox="0 0 24 24"><path d="M3 17l5-5 4 4 8-8M21 8h-6v6"/></svg>
-        Finance Overview
-      </button>
       <button class="m-home-btn c-purple" onclick="mShowPage('pockets')">
         <svg viewBox="0 0 24 24"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0016.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 002 8.5c0 2.29 1.51 4.04 3 5.5l7 7z"/></svg>
         Pockets
@@ -10694,12 +10691,67 @@ auth.onAuthStateChanged(user => {
 function renderMobileApp(d) {
   renderMobileHomeHeader();
   renderMobileHomeSummary(d);
-  renderMobileOverview(d);
+  renderMobileHomeTrends();
   renderMobileJobs();
   renderMobilePockets();
   renderMobileIncomeExpenses();
   renderMobileWishlist();
   renderMobileHistory();
+}
+
+// ── Home screen: the PC Trends chart (own range state; same chart code) ──
+let mobChartState = defaultChartRange();
+function renderMobChart() {
+  if (!document.getElementById('m-chart-start')) return;
+  document.getElementById('m-chart-start').value = isoToDisplay(mobChartState.start);
+  document.getElementById('m-chart-end').value = isoToDisplay(mobChartState.end);
+  document.getElementById('m-chart-bars').value = mobChartState.bars;
+  renderComboChart(mobChartState, getCashFlowEvents(), 'm-home-trend-wrap');
+}
+function setMobChartRange() {
+  const startRaw = document.getElementById('m-chart-start').value.trim(), endRaw = document.getElementById('m-chart-end').value.trim();
+  const start = startRaw ? parseDateStrict(startRaw) : null, end = endRaw ? parseDateStrict(endRaw) : null;
+  if ((startRaw && !start) || (endRaw && !end)) { badDate(); return; }
+  if ((end || mobChartState.end) < (start || mobChartState.start)) { alert("The chart range can't end before it starts."); return; }
+  if (start) mobChartState.start = start;
+  if (end) mobChartState.end = end;
+  const bars = parseInt(document.getElementById('m-chart-bars').value, 10);
+  if (bars > 0) mobChartState.bars = bars;
+  renderMobChart();
+}
+function applyMobChartPreset(preset) {
+  if (!preset) return;
+  const r = presetRange(preset);
+  mobChartState.start = r.start; mobChartState.end = r.end;
+  renderMobChart();
+  document.getElementById('m-chart-preset').value = '';
+}
+function renderMobileHomeTrends() {
+  const el = document.getElementById('m-home-trends'); if (!el) return;
+  if (!el.firstChild) el.innerHTML = `
+    <div class="trend-card" style="padding:0.9rem 0 0.2rem">
+      <div class="trend-card-head" style="padding:0 1rem"><span class="trend-card-title">Trends</span></div>
+      <div class="trend-controls">
+        <div class="date-field">
+          <input type="text" id="m-chart-start" placeholder="MM/DD/YYYY" onchange="setMobChartRange()" />
+          <button type="button" class="date-pick-btn" onclick="openDatePicker('m-chart-start')" aria-label="Pick start date"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg></button>
+          <input type="date" id="m-chart-start-picker" class="date-picker-hidden" onchange="applyDatePicker('m-chart-start'); setMobChartRange()" tabindex="-1" />
+        </div>
+        <span class="trend-controls-to">to</span>
+        <div class="date-field">
+          <input type="text" id="m-chart-end" placeholder="MM/DD/YYYY" onchange="setMobChartRange()" />
+          <button type="button" class="date-pick-btn" onclick="openDatePicker('m-chart-end')" aria-label="Pick end date"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg></button>
+          <input type="date" id="m-chart-end-picker" class="date-picker-hidden" onchange="applyDatePicker('m-chart-end'); setMobChartRange()" tabindex="-1" />
+        </div>
+        <input type="number" id="m-chart-bars" min="2" max="60" step="1" style="width:64px" onchange="setMobChartRange()" title="Number of bars" />
+        <select id="m-chart-preset" onchange="applyMobChartPreset(this.value)">
+          <option value="">Custom range</option><option value="7d">Last 7 days</option><option value="2w">Last 2 weeks</option>
+          <option value="1m">Last month</option><option value="2m">Last 2 months</option><option value="6m">Last 6 months</option><option value="1y">Last year</option>
+        </select>
+      </div>
+      <div id="m-home-trend-wrap" class="combo-chart-wrap"></div>
+    </div>`;
+  renderMobChart();
 }
 
 // ── Home screen header: title, who's signed in, refresh / test mode / sign out ──
@@ -10730,6 +10782,11 @@ function renderMobileHomeHeader() {
 function renderMobileHomeSummary(d) {
   const el = document.getElementById('m-home-summary'); if (!el) return;
   el.innerHTML = `
+    <div class="bank-compare-bar" style="grid-column:1 / -1">
+      <label for="m-last-bank-compare">Last compared with bank:</label>
+      <input type="date" id="m-last-bank-compare" value="${lastBankCompare || ''}" onchange="setLastBankCompare(this.value)" />
+      <button type="button" class="pill-btn" onclick="setLastBankCompareToday()">Set to Today</button>
+    </div>
     <div class="metric green"><div class="metric-label">Net cash</div><div class="metric-value">$${d.netCash.toFixed(2)}</div></div>
     <div class="metric amber"><div class="metric-label">Owed to you</div><div class="metric-value">$${(d.unpaid + d.check + d.itUncashed).toFixed(2)}</div></div>
     <div class="metric blue"><div class="metric-label">Total earned</div><div class="metric-value">$${(d.paidJobs + d.itCashed + d.income).toFixed(2)}</div></div>
