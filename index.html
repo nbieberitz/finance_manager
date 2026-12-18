@@ -929,6 +929,8 @@ html.is-mobile body { padding: 0; }
 .m-overview-list { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .m-overview-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .m-overview-pair .metric, .m-overview-list .metric { min-width: 0; }
+.m-home-summary { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 0.75rem 1.25rem 0.25rem; }
+.m-home-summary .metric { min-width: 0; }
 
 /* ── Generic list card (Pockets / Jobs / Wishlist / Income) ── */
 .m-card {
@@ -2721,6 +2723,7 @@ html.quick-mode #payment-modal > div, html.quick-mode #bank-split-modal .modal-b
   <!-- Signed in: home -->
   <div class="m-screen" id="m-screen-home">
     <div class="m-home-header"><div class="m-logo" style="font-size:1.6rem">Finance Manager</div></div>
+    <div class="m-home-summary" id="m-home-summary"></div>
     <div class="m-home-grid">
       <button class="m-home-btn c-accent" onclick="mShowPage('overview')">
         <svg viewBox="0 0 24 24"><path d="M3 17l5-5 4 4 8-8M21 8h-6v6"/></svg>
@@ -10685,12 +10688,25 @@ auth.onAuthStateChanged(user => {
 
 // ── Render dispatcher (called from the end of render()) ──
 function renderMobileApp(d) {
+  renderMobileHomeSummary(d);
   renderMobileOverview(d);
   renderMobileJobs();
   renderMobilePockets();
   renderMobileIncomeExpenses();
   renderMobileWishlist();
   renderMobileHistory();
+}
+
+// ── Home screen: the same figures as the desktop cards, shown above the buttons ──
+function renderMobileHomeSummary(d) {
+  const el = document.getElementById('m-home-summary'); if (!el) return;
+  el.innerHTML = `
+    <div class="metric green"><div class="metric-label">Net cash</div><div class="metric-value">$${d.netCash.toFixed(2)}</div></div>
+    <div class="metric amber"><div class="metric-label">Owed to you</div><div class="metric-value">$${(d.unpaid + d.check + d.itUncashed).toFixed(2)}</div></div>
+    <div class="metric blue"><div class="metric-label">Total earned</div><div class="metric-value">$${(d.paidJobs + d.itCashed + d.income).toFixed(2)}</div></div>
+    <div class="metric red"><div class="metric-label">Expenses</div><div class="metric-value">$${d.expenses.toFixed(2)}</div></div>
+    <div class="metric tithe${d.titheOwed > 0 ? ' tithe-active' : ''}"><div class="metric-label">Tithe owed</div><div class="metric-value">$${d.titheOwed.toFixed(2)}</div></div>
+    ${mobileCashAndBankHTML(d.balances)}`;
 }
 
 // ── Finance Overview ──────────────────────────────────────
