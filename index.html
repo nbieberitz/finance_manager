@@ -10703,17 +10703,24 @@ function renderMobileApp(d) {
 function renderMobileHomeHeader() {
   const el = document.getElementById('m-home-header'); if (!el) return;
   const u = currentUser;
+  const testBtn = u ? `<button class="test-mode-btn" style="display:inline-block" onclick="${testMode ? 'exitTestMode()' : 'enterTestMode()'}">${testMode ? '⚗ exit test mode' : '⚗ test mode'}</button>` : '';
+  // Same arrangement as the desktop header: title (+ test mode) on the left, who's signed in / refresh / sign out on the right.
+  // On a narrow phone the right group wraps onto its own line, still right-aligned.
   el.innerHTML = `
-    <div class="m-logo" style="font-size:1.6rem">Finance Manager</div>
-    <div style="font-family:'JetBrains Mono',monospace;font-size:10px;letter-spacing:0.18em;text-transform:uppercase;color:var(--text-faint);margin-top:2px">Personal Ledger</div>
-    ${u ? `
-      <div class="auth-user" style="justify-content:center;margin-top:12px"><span class="sync-dot"></span><img src="${ajEsc(u.photoURL || '')}" onerror="this.style.display='none'" /><span>${ajEsc(u.displayName || u.email || '')}</span></div>
-      ${testMode ? `<div style="color:#fb923c;font-size:11px;margin-top:6px">TEST MODE — changes aren't saved</div>` : ''}
-      <div style="display:flex;justify-content:center;flex-wrap:wrap;gap:6px;margin-top:6px">
-        <button class="btn-signout" onclick="refreshData()">↻ refresh</button>
-        <button class="test-mode-btn" style="display:inline-block" onclick="${testMode ? 'exitTestMode()' : 'enterTestMode()'}">${testMode ? '⚗ exit test mode' : '⚗ test mode'}</button>
-        <button class="btn-signout" onclick="signOut()">sign out</button>
-      </div>` : ''}`;
+    <div style="text-align:left">
+      <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px 14px">
+        <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
+          <div>
+            <div class="m-logo" style="font-size:1.6rem;text-align:left">Finance Manager</div>
+            <div style="font-family:'JetBrains Mono',monospace;font-size:10px;letter-spacing:0.18em;text-transform:uppercase;color:var(--text-faint);margin-top:2px">Personal Ledger</div>
+          </div>
+          ${testBtn}
+        </div>
+        ${u ? `<div class="auth-user" style="margin-left:auto;flex-wrap:wrap;justify-content:flex-end"><span class="sync-dot"></span><img src="${ajEsc(u.photoURL || '')}" onerror="this.style.display='none'" /><span>${ajEsc(u.displayName || u.email || '')}</span><button class="btn-signout" onclick="refreshData()">↻ refresh</button><button class="btn-signout" onclick="signOut()">sign out</button></div>` : ''}
+      </div>
+      ${testMode ? `<div style="color:#fb923c;font-size:11px;margin-top:8px">TEST MODE — changes aren't saved</div>` : ''}
+      <div style="height:1px;margin-top:14px;background:linear-gradient(90deg,var(--green),var(--amber) 70%,transparent)"></div>
+    </div>`;
 }
 
 // ── Home screen: the same figures as the desktop cards, shown above the buttons ──
