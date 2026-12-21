@@ -21,6 +21,7 @@
   var isMobile = uaIsMobile || isIPadOS || widthIsMobile;
   if (isMobile) document.documentElement.classList.add('is-mobile');
   window.IS_MOBILE_DEVICE = isMobile;
+  try { if (sessionStorage.getItem('fm-unlocked') === '1') document.documentElement.classList.add('fm-unlocked'); } catch (e) {}
   if (/[?&]quick(=|&|$)/.test(location.search)) document.documentElement.classList.add('quick-mode');
 })();
 </script>
@@ -931,6 +932,11 @@ html.is-mobile body { padding: 0; }
 .m-overview-pair .metric, .m-overview-list .metric { min-width: 0; }
 .m-home-summary { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 0.75rem 1.25rem 0.25rem; }
 .m-home-summary .metric { min-width: 0; }
+#m-passcode { display: none; position: fixed; inset: 0; z-index: 100000; align-items: center; justify-content: center; background: var(--bg); padding: 1.5rem; }
+html.is-mobile:not(.fm-unlocked) #m-passcode { display: flex; }
+.m-pass-card { width: 100%; max-width: 320px; display: flex; flex-direction: column; align-items: center; gap: 14px; text-align: center; }
+.m-pass-sub { font-family: 'JetBrains Mono', monospace; font-size: 11px; letter-spacing: 0.18em; text-transform: uppercase; color: var(--text-faint); }
+#m-pass-input { width: 100%; text-align: center; font-size: 18px; letter-spacing: 0.15em; }
 
 /* ── Generic list card (Pockets / Jobs / Wishlist / Income) ── */
 .m-card {
@@ -1544,6 +1550,15 @@ html.quick-mode #payment-modal > div, html.quick-mode #bank-split-modal .modal-b
 </style>
 </head>
 <body>
+<div id="m-passcode">
+  <div class="m-pass-card">
+    <div class="m-logo" style="font-size:1.6rem">Finance Manager</div>
+    <div class="m-pass-sub">Enter passcode</div>
+    <input type="password" id="m-pass-input" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" onkeydown="if(event.key==='Enter')mCheckPasscode()" />
+    <div id="m-pass-err" style="min-height:1.2em;font-size:12px;color:var(--red)"></div>
+    <button class="pill-btn" onclick="mCheckPasscode()">Unlock</button>
+  </div>
+</div>
 <div id="pc-app">
 
 <div id="test-mode-banner" class="test-mode-banner">
@@ -2164,7 +2179,7 @@ html.quick-mode #payment-modal > div, html.quick-mode #bank-split-modal .modal-b
       <div class="form-grid">
         <div><label>Date</label>
           <div class="date-field">
-            <input type="text" id="car-odo-date" placeholder="MM/DD/YYYY — blank = today (day resets 3 AM)" />
+            <input type="text" id="car-odo-date" placeholder="MM/DD/YYYY — blank = today" />
             <button type="button" class="date-pick-btn" onclick="openDatePicker('car-odo-date')" aria-label="Pick date"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg></button>
             <input type="date" id="car-odo-date-picker" class="date-picker-hidden" onchange="applyDatePicker('car-odo-date')" tabindex="-1" />
           </div>
@@ -2727,14 +2742,11 @@ html.quick-mode #payment-modal > div, html.quick-mode #bank-split-modal .modal-b
     <div class="m-home-header" id="m-home-header"><div class="m-logo" style="font-size:1.6rem">Finance Manager</div></div>
     <div class="m-home-summary" id="m-home-summary"></div>
     <div class="m-home-trends" id="m-home-trends" style="padding:0.5rem 1.25rem 0.25rem"></div>
+    <div class="m-home-jobs" id="m-home-jobs" style="padding:0.5rem 1.25rem 0.25rem"></div>
     <div class="m-home-grid">
       <button class="m-home-btn c-purple" onclick="mShowPage('pockets')">
         <svg viewBox="0 0 24 24"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0016.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 002 8.5c0 2.29 1.51 4.04 3 5.5l7 7z"/></svg>
         Pockets
-      </button>
-      <button class="m-home-btn c-green" onclick="mShowPage('jobs')">
-        <svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
-        Jobs
       </button>
       <button class="m-home-btn c-blue" onclick="mOpenIncome()">
         <svg viewBox="0 0 24 24"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 000 7h5a3.5 3.5 0 010 7H6"/></svg>
@@ -3977,11 +3989,11 @@ function applyJobSort() {
   renderJobsGrid();
 }
 
-function renderJobsGrid() {
-  const grid = document.getElementById('jobs-grid');
+function renderJobsGrid(gridId = 'jobs-grid', openFn = 'openJob', sort = jobSort) {
+  const grid = document.getElementById(gridId);
   if (!grid) return;
   let jobs = getEnabledJobs();
-  if (jobSort === 'balance_desc') jobs = [...jobs].sort((a,b) => jobOpenBalance(b) - jobOpenBalance(a));
+  if (sort === 'balance_desc') jobs = [...jobs].sort((a,b) => jobOpenBalance(b) - jobOpenBalance(a));
   grid.innerHTML = jobs.map(job => {
     const isPeriodic = job.kind === 'periodic_income';
     let subLabel;
@@ -3999,7 +4011,7 @@ function renderJobsGrid() {
         : (isPeriodic ? 'All clear' : 'All settled');
     }
     return `
-      <button class="job-btn" onclick="openJob('${job.id}')">
+      <button class="job-btn" onclick="${openFn}('${job.id}')">
         <div class="job-btn-icon">${job.icon}</div>
         <div class="job-btn-label">${job.label}</div>
         <div class="job-btn-sub">${subLabel}</div>
@@ -4441,9 +4453,6 @@ function localISO(d) {
   return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
 }
 function todayISO() { return localISO(new Date()); }
-// Odometer "day" resets at 3:00 AM: a reading at 2 AM still counts for the day before.
-const ODO_DAY_START_HOUR = 3;
-function odoToday() { return localISO(new Date(Date.now() - ODO_DAY_START_HOUR * 3600000)); }
 // Moves a Date by whole calendar months, clamping the day (Mar 31 minus a month is Feb 28, not Mar 3).
 function addMonthsClamped(d, months) {
   const r = new Date(d.getFullYear(), d.getMonth() + months, 1);
@@ -7831,8 +7840,7 @@ let carChartState = null; // set on first openCarJob() — { start, end, bars }
 function getOdometerEntry(date) { return odometerLog.find(o => o.date === date); }
 
 function submitOdometerForm() {
-  const odoDateRaw = document.getElementById('car-odo-date').value;
-  const date = odoDateRaw.trim() ? parseDateStrict(odoDateRaw) : odoToday();
+  const date = parseFlexibleDate(document.getElementById('car-odo-date').value);
   if (!date) { badDate(); return; }
   const odometer = parseInt(document.getElementById('car-odo-value').value, 10);
   const jobId = document.getElementById('car-odo-job').value;
@@ -8353,7 +8361,7 @@ function renderOdoStaleness() {
   if (!el) return;
   if (!odometerLog.length) { el.textContent = ''; return; }
   const latest = [...odometerLog].sort((a, b) => b.date.localeCompare(a.date))[0];
-  const days = Math.round((new Date(odoToday() + 'T00:00:00') - new Date(latest.date + 'T00:00:00')) / 86400000);
+  const days = Math.round((new Date(todayISO() + 'T00:00:00') - new Date(latest.date + 'T00:00:00')) / 86400000);
   if (days <= 0) { el.textContent = 'Last logged today.'; el.style.color = ''; return; }
   el.textContent = `Last logged ${days} day${days === 1 ? '' : 's'} ago.`;
   el.style.color = days >= 3 ? 'var(--amber)' : '';
@@ -10608,7 +10616,7 @@ function quickCancelSession() {
 async function quickLogOdo() {
   const v = await quickAsk('Log odometer', [{ id: 'odo', label: 'Odometer', kind: 'odo' }]);
   if (!v) return;
-  if (upsertOdometerReading(odoToday(), v.odo, { silent: true })) { save(); quickConfirm('Entered ✓'); }
+  if (upsertOdometerReading(todayISO(), v.odo, { silent: true })) { save(); quickConfirm('Entered ✓'); }
 }
 
 async function quickGas() { // same fields and steps as the Car page's gas fill-up form
@@ -10692,6 +10700,7 @@ function renderMobileApp(d) {
   renderMobileHomeHeader();
   renderMobileHomeSummary(d);
   renderMobileHomeTrends();
+  renderMobileHomeJobs();
   renderMobileJobs();
   renderMobilePockets();
   renderMobileIncomeExpenses();
@@ -10752,6 +10761,41 @@ function renderMobileHomeTrends() {
       <div id="m-home-trend-wrap" class="combo-chart-wrap"></div>
     </div>`;
   renderMobChart();
+}
+
+// ── Home screen: the PC Jobs tile bar. Tapping a tile opens the mobile Jobs page, scrolled to that job. ──
+let mJobSort = 'default';
+function setMJobSort(v) { mJobSort = v; renderMobileHomeJobs(); }
+function mOpenJob(id) {
+  mShowPage('jobs');
+  const job = getJob(id), label = job && job.label;
+  const el = [...document.querySelectorAll('#m-jobs-body .m-section-label')].find(e => e.textContent.trim() === label);
+  if (el) setTimeout(() => el.scrollIntoView({ block: 'start' }), 0);
+}
+function renderMobileHomeJobs() {
+  const el = document.getElementById('m-home-jobs'); if (!el) return;
+  if (!el.firstChild) el.innerHTML = `
+    <div class="trend-card" style="padding:0.9rem 0 0.2rem">
+      <div class="trend-card-head" style="padding:0 1rem"><span class="trend-card-title">Jobs</span>
+        <select id="m-job-sort" class="sort-select" onchange="setMJobSort(this.value)"><option value="default">Default order</option><option value="balance_desc">Open balance (high → low)</option></select>
+      </div>
+      <div class="jobs-grid" id="m-jobs-grid" style="padding:0.5rem 1rem 1rem"></div>
+    </div>`;
+  renderJobsGrid('m-jobs-grid', 'mOpenJob', mJobSort);
+}
+
+// ── Mobile passcode: hardcoded for now (compared ignoring case, since phone keyboards capitalize the first letter) ──
+const MOBILE_PASSCODE = 'airplanes';
+function mCheckPasscode() {
+  const inp = document.getElementById('m-pass-input');
+  if ((inp.value || '').trim().toLowerCase() === MOBILE_PASSCODE) {
+    try { sessionStorage.setItem('fm-unlocked', '1'); } catch (e) {}
+    document.documentElement.classList.add('fm-unlocked');
+    inp.value = '';
+  } else {
+    document.getElementById('m-pass-err').textContent = 'Wrong passcode';
+    inp.value = ''; inp.focus();
+  }
 }
 
 // ── Home screen header: title, who's signed in, refresh / test mode / sign out ──
