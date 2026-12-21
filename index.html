@@ -941,6 +941,9 @@ html.is-mobile body { padding: 0; }
 html.is-mobile:not(.quick-mode) .m-screen { zoom: 1.2; }
 html.is-mobile:not(.quick-mode) .m-home-summary { zoom: 0.8333; }
 .m-home-jobs .jobs-grid { grid-template-columns: repeat(2, 1fr); }
+/* Trends on mobile: drawn about 2x wider than the screen and scrolled sideways */
+.m-chart-scroll { overflow-x: auto; overflow-y: hidden; -webkit-overflow-scrolling: touch; }
+.m-chart-scroll > .combo-chart-svg { width: 200%; min-width: 600px; }
 #m-passcode { display: none; position: fixed; inset: 0; z-index: 100000; align-items: center; justify-content: center; background: var(--bg); padding: 1.5rem; }
 html.is-mobile:not(.fm-unlocked) #m-passcode { display: flex; }
 .m-pass-card { width: 100%; max-width: 320px; display: flex; flex-direction: column; align-items: center; gap: 14px; text-align: center; }
@@ -10719,12 +10722,22 @@ function renderMobileApp(d) {
 
 // ── Home screen: the PC Trends chart (own range state; same chart code) ──
 let mobChartState = defaultChartRange();
-function renderMobChart() {
+let mobChartScroll = null;   // last sideways scroll position of the home Trends chart (null = start at the newest dates)
+function renderMobChart(keepScroll = true) {
   if (!document.getElementById('m-chart-start')) return;
   document.getElementById('m-chart-start').value = isoToDisplay(mobChartState.start);
   document.getElementById('m-chart-end').value = isoToDisplay(mobChartState.end);
   document.getElementById('m-chart-bars').value = mobChartState.bars;
+  if (!keepScroll) mobChartScroll = null;
   renderComboChart(mobChartState, getCashFlowEvents(), 'm-home-trend-wrap');
+  // Zoomed ~2x: the chart is drawn wider than the screen inside a sideways scroller (the legend stays put).
+  const svg = document.querySelector('#m-home-trend-wrap .combo-chart-svg'); if (!svg) return;
+  const sc = document.createElement('div'); sc.className = 'm-chart-scroll';
+  svg.parentNode.insertBefore(sc, svg); sc.appendChild(svg);
+  sc.addEventListener('scroll', () => { mobChartScroll = sc.scrollLeft; }, { passive: true });
+  const apply = () => { sc.scrollLeft = mobChartScroll == null ? sc.scrollWidth : mobChartScroll; };
+  if (sc.clientWidth > 0) apply();
+  else { const ro = new ResizeObserver(() => { if (sc.clientWidth > 0) { apply(); ro.disconnect(); } }); ro.observe(sc); }  // screen is hidden right now
 }
 function setMobChartRange() {
   const startRaw = document.getElementById('m-chart-start').value.trim(), endRaw = document.getElementById('m-chart-end').value.trim();
@@ -10735,13 +10748,13 @@ function setMobChartRange() {
   if (end) mobChartState.end = end;
   const bars = parseInt(document.getElementById('m-chart-bars').value, 10);
   if (bars > 0) mobChartState.bars = bars;
-  renderMobChart();
+  renderMobChart(false);
 }
 function applyMobChartPreset(preset) {
   if (!preset) return;
   const r = presetRange(preset);
   mobChartState.start = r.start; mobChartState.end = r.end;
-  renderMobChart();
+  renderMobChart(false);
   document.getElementById('m-chart-preset').value = '';
 }
 function renderMobileHomeTrends() {
