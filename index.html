@@ -930,8 +930,12 @@ html.is-mobile body { padding: 0; }
 .m-overview-list { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .m-overview-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .m-overview-pair .metric, .m-overview-list .metric { min-width: 0; }
-.m-home-summary { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 0.75rem 1.25rem 0.25rem; }
-.m-home-summary .metric { min-width: 0; }
+/* One card per row: each card is the old half-width card scaled up about 2.06x (padding, label, number, accent bar), so its height-to-width proportion is unchanged. */
+.m-home-summary { display: grid; grid-template-columns: 1fr; gap: 12px; padding: 0.75rem 1.25rem 0.25rem; }
+.m-home-summary .metric { min-width: 0; padding: 2.27rem 2.58rem 2.06rem; }
+.m-home-summary .metric::before { height: 5px; }
+.m-home-summary .metric-label { font-size: 20.6px; margin-bottom: 16.5px; }
+.m-home-summary .metric-value { font-size: 3.3rem; }
 #m-passcode { display: none; position: fixed; inset: 0; z-index: 100000; align-items: center; justify-content: center; background: var(--bg); padding: 1.5rem; }
 html.is-mobile:not(.fm-unlocked) #m-passcode { display: flex; }
 .m-pass-card { width: 100%; max-width: 320px; display: flex; flex-direction: column; align-items: center; gap: 14px; text-align: center; }
