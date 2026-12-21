@@ -941,6 +941,13 @@ html.is-mobile body { padding: 0; }
 html.is-mobile:not(.quick-mode) .m-screen { zoom: 1.2; }
 html.is-mobile:not(.quick-mode) .m-home-summary { zoom: 0.8333; }
 .m-home-jobs .jobs-grid { grid-template-columns: repeat(2, 1fr); }
+/* Bigger titles on mobile, on top of the 1.2x zoom (sizes here are before the zoom). The Quick menu keeps its own sizes. */
+html.is-mobile:not(.quick-mode) .m-topbar-title { font-size: 19px; }
+html.is-mobile:not(.quick-mode) .m-section-label { font-size: 15px; }
+html.is-mobile:not(.quick-mode) .m-card-title { font-size: 15px; }
+html.is-mobile:not(.quick-mode) .trend-card-title { font-size: 14px; }
+html.is-mobile:not(.quick-mode) .m-home-btn { font-size: 16.5px; }
+html.is-mobile:not(.quick-mode) .job-btn-label { font-size: 16px; }
 /* Trends on mobile: drawn about 2x wider than the screen and scrolled sideways */
 .m-chart-scroll { overflow-x: auto; overflow-y: hidden; -webkit-overflow-scrolling: touch; }
 .m-chart-scroll > .combo-chart-svg { width: 200%; min-width: 600px; }
