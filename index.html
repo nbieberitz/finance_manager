@@ -936,6 +936,11 @@ html.is-mobile body { padding: 0; }
 .m-home-summary .metric::before { height: 5px; }
 .m-home-summary .metric-label { font-size: 20.6px; margin-bottom: 16.5px; }
 .m-home-summary .metric-value { font-size: 3.3rem; }
+/* Bigger text on mobile: every mobile screen is zoomed 1.2x (change the number to taste). The Quick menu keeps its size, and the
+   summary cards cancel the zoom because they are already large. */
+html.is-mobile:not(.quick-mode) .m-screen { zoom: 1.2; }
+html.is-mobile:not(.quick-mode) .m-home-summary { zoom: 0.8333; }
+.m-home-jobs .jobs-grid { grid-template-columns: repeat(2, 1fr); }
 #m-passcode { display: none; position: fixed; inset: 0; z-index: 100000; align-items: center; justify-content: center; background: var(--bg); padding: 1.5rem; }
 html.is-mobile:not(.fm-unlocked) #m-passcode { display: flex; }
 .m-pass-card { width: 100%; max-width: 320px; display: flex; flex-direction: column; align-items: center; gap: 14px; text-align: center; }
