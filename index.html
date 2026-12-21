@@ -888,6 +888,12 @@ html.is-mobile body { padding: 0; }
 
 /* ── Home screen ─────────────────────────────────────────── */
 .m-home-header { padding: 3rem 1.5rem 0.5rem; text-align: center; flex-shrink: 0; }
+/* Mobile home header at 2x: test mode button, profile picture, name, admin / refresh / sign out buttons */
+html.is-mobile #m-home-header .test-mode-btn { font-size: 20px; padding: 6px 22px; }
+html.is-mobile #m-home-header .auth-user { gap: 16px; font-size: 24px; }
+html.is-mobile #m-home-header .auth-user img { width: 56px; height: 56px; border-width: 2px; }
+html.is-mobile #m-home-header .auth-user .admin-badge { font-size: 20px; padding: 8px 22px; gap: 10px; }
+html.is-mobile #m-home-header .auth-user .btn-signout { font-size: 22px; padding: 4px 12px; border-radius: 8px; }
 .m-home-grid {
   flex: 1; display: grid; grid-template-columns: 1fr 1fr; gap: 14px;
   padding: 1.5rem 1.25rem 2.5rem; align-content: start;
