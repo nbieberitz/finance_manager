@@ -946,6 +946,11 @@ html.is-mobile #m-home-header .auth-user .btn-signout { font-size: 22px; padding
    summary cards cancel the zoom because they are already large. */
 html.is-mobile:not(.quick-mode) .m-screen { zoom: 1.2; }
 html.is-mobile:not(.quick-mode) .m-home-summary { zoom: 0.8333; }
+/* "Last compared with bank" row at 2x; wraps onto extra lines because 2x is wider than a phone */
+html.is-mobile #m-home-summary .bank-compare-bar { flex-wrap: wrap; gap: 16px; padding: 14px 24px; border-radius: 28px; }
+html.is-mobile #m-home-summary .bank-compare-bar label { font-size: 24px; }
+html.is-mobile #m-home-summary .bank-compare-bar input[type="date"] { padding: 8px 16px; font-size: 24px; }
+html.is-mobile #m-home-summary .bank-compare-bar .pill-btn { font-size: 22px; padding: 8px 24px; }
 .m-home-jobs .jobs-grid { grid-template-columns: repeat(2, 1fr); }
 /* Bigger titles on mobile, on top of the 1.2x zoom (sizes here are before the zoom). The Quick menu keeps its own sizes. */
 html.is-mobile:not(.quick-mode) .m-topbar-title { font-size: 19px; }
