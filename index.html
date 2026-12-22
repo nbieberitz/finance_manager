@@ -5059,7 +5059,7 @@ function renderOpenEventsFlat(wrap) {
         <td><div class="row-actions">
           <button class="act-btn repeat" onclick="quickRepeatEvent('${j.id}')" title="Add another event for today, same amount">↻ repeat</button>
           <button class="act-btn edit" onclick="editEvent('${j.id}')">edit</button>
-          ${currentJobId === 'doordash' ? '' : `<button class="act-btn success" onclick="markPaid('${j.id}')">mark paid</button>`}
+          ${currentJobId === 'doordash' ? `<button class="act-btn danger" onclick="deleteDashEvent('${j.id}')">delete</button>` : `<button class="act-btn success" onclick="markPaid('${j.id}')">mark paid</button>`}
         </div></td>
       </tr>`).join('')}</tbody></table></div>`;
 }
@@ -6232,6 +6232,28 @@ function quickAddEventForClient(clientId) {
 // Duplicates an existing event for today — same client and amount, status
 // reset to unpaid. Useful for repeating a one-off without setting up a
 // full recurring rule.
+// Delete an unpaid DoorDash line. A cash order also removes the cash entry saved with it (same timestamp in the id).
+function deleteDashEvent(id) {
+  const j = lawnEvents.find(x => x.id === id);
+  if (!j || j.status === 'paid') return;
+  if (advAmt(j) > 0) { alert('Some of this was already moved to your card. Tap "undo moves" first.'); return; }
+  const cash = eventAmount(j) < 0 ? otherMoney.find(e => e.id === 'o' + id.slice(1)) : null;
+  let msg = `Delete the ${fmt(j.date)} line ($${money(eventAmount(j))})?`;
+  if (cash) msg += `\n\nThe $${money(cash.amount)} cash entry saved with it will be removed from Cash on hand too.`;
+  if (cash && cash.tithePaid) msg += '\n\nTithe on that cash is already marked paid. That tithe payment stays.';
+  if (!confirm(msg)) return;
+  lawnEvents = lawnEvents.filter(x => x.id !== id);
+  pendingEventDeletes.add(id); pendingEventWrites.delete(id);
+  reversePocketAllocations(j, 'entry deleted');
+  if (cash) {
+    otherMoney = otherMoney.filter(e => e.id !== cash.id);
+    pendingOtherDeletes.add(cash.id); pendingOtherWrites.delete(cash.id);
+    reversePocketAllocations(cash, 'entry deleted');
+  }
+  logHistory('delete', `Deleted DoorDash ${cash ? 'cash order' : 'entry'} — $${money(cash ? cash.amount : eventAmount(j))} (${fmt(j.date)})`, { job: 'doordash' });
+  save(); render(); toast('Deleted ✓');
+}
+
 function quickRepeatEvent(id) {
   const j = lawnEvents.find(j => j.id === id);
   if (!j) return;
