@@ -5617,6 +5617,7 @@ function ddCashPrompt(kind) {
 async function payoutSelected(checked) {
   const jobs = checked.map(c => lawnEvents.find(j => j.id === c.dataset.id)).filter(Boolean);
   if (!jobs.length) return;
+  if (roundCents(jobs.reduce((t, j) => t + eventAmount(j) - advAmt(j), 0)) < 0) { alert('The checked lines add up to less than $0, so there is no payout yet. Check them along with the earnings DoorDash takes it from.'); return; }
   const [ds, de] = lastFullPayWeek();
   const period = await askPayPeriod(ds, de); if (!period) return;
   const [ps, pe] = period;
@@ -5630,7 +5631,12 @@ async function payoutSelected(checked) {
   }
   if (method === 'bank' && (batchSplits.length || adv > 0)) {
     const rem = jobs.map(j => roundCents(eventAmount(j) - advAmt(j)));
-    const a = deposit > 0 ? allocateSplitsAcross(rem, batchSplits.length ? batchSplits : [{ acct: DEFAULT_ACCT_ID, amount: deposit }]) : rem.map(() => []);
+    // Cash-order lines are negative: take them off the account the payout goes into, not Savings.
+    const into = batchSplits.length ? batchSplits : [{ acct: DEFAULT_ACCT_ID, amount: deposit }];
+    const neg = roundCents(rem.reduce((t, r) => t + Math.min(r, 0), 0));
+    const pool = into.map((sp, i) => i ? sp : { ...sp, amount: roundCents(sp.amount - neg) });
+    const pos = allocateSplitsAcross(rem.map(r => Math.max(r, 0)), pool);
+    const a = rem.map((r, k) => r < 0 ? [{ acct: into[0].acct, amount: r }] : pos[k]);
     jobs.forEach((j, k) => { per[j.id] = [...(j.advSplits || []).map(p => ({ acct: p.acct, amount: roundCents(parseFloat(p.amount)) })), ...a[k]]; });
   }
   const ids = jobs.map(j => j.id), payId = 'p' + Date.now(), allocs = {}, pocketIds = [];
