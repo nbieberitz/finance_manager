@@ -961,7 +961,23 @@ html.is-mobile:not(.quick-mode) .m-home-btn { font-size: 16.5px; }
 html.is-mobile:not(.quick-mode) .job-btn-label { font-size: 16px; }
 /* Trends on mobile: drawn about 2x wider than the screen and scrolled sideways */
 .m-chart-scroll { overflow-x: auto; overflow-y: hidden; -webkit-overflow-scrolling: touch; }
-.m-chart-scroll > .combo-chart-svg { width: 200%; min-width: 600px; }
+.m-chart-scroll > .combo-chart-svg { width: auto; height: auto; max-width: none; }  /* drawn at true size (1 unit = 1px): nothing is scaled or stretched */
+.m-chart-scroll .combo-axis-label { font-size: 17px; }
+.m-chart-scroll .combo-line-cum, .m-chart-scroll .combo-line-net, .m-chart-scroll .combo-line-miles { stroke-width: 4px; }
+/* Trends card on mobile at 2x (real font and element sizes) */
+html.is-mobile #m-home-trends .trend-card-title { font-size: 28px; }
+html.is-mobile #m-home-trends .trend-controls { gap: 16px; }
+html.is-mobile #m-home-trends .trend-controls .date-field { width: 256px; }
+html.is-mobile #m-home-trends .trend-controls .date-field input[type="text"] { font-size: 26px; padding: 16px 64px 16px 20px; }
+html.is-mobile #m-home-trends .trend-controls .date-pick-btn { width: 48px; height: 48px; right: 8px; border-radius: 8px; }
+html.is-mobile #m-home-trends .trend-controls .date-pick-btn svg { width: 28px; height: 28px; }
+html.is-mobile #m-home-trends .trend-controls-to { font-size: 22px; }
+html.is-mobile #m-home-trends .trend-controls input[type="number"] { width: 128px !important; padding: 16px 20px; font-size: 24px; }
+html.is-mobile #m-home-trends .trend-controls select { min-width: 252px; padding: 16px 20px; font-size: 24px; }
+html.is-mobile #m-home-trends .combo-legend { gap: 28px; font-size: 20px; }
+html.is-mobile #m-home-trends .combo-legend span { gap: 10px; }
+html.is-mobile #m-home-trends .combo-dot { width: 16px; height: 16px; }
+html.is-mobile #m-home-trends .combo-line-swatch { width: 28px; border-top-width: 4px; }
 #m-passcode { display: none; position: fixed; inset: 0; z-index: 100000; align-items: center; justify-content: center; background: var(--bg); padding: 1.5rem; }
 html.is-mobile:not(.fm-unlocked) #m-passcode { display: flex; }
 .m-pass-card { width: 100%; max-width: 320px; display: flex; flex-direction: column; align-items: center; gap: 14px; text-align: center; }
@@ -8527,7 +8543,7 @@ function renderComboChart(state, flows, wrapId, opts = {}) {
     wrap.innerHTML = '<div class="empty-state" style="padding:2.2rem 1rem">No data in this range.</div>';
     return;
   }
-  const W = 600, H = 260, padTop = 12, padBottom = 30, padSide = 4;
+  const W = opts.width || 600, H = opts.height || 260, padTop = 12, padBottom = opts.padBottom || 30, padSide = 4;
   const plotH = H - padTop - padBottom;
   const maxVal = Math.max(...buckets.map(b => Math.max(b.income, b.expense)), 1);
   const barW = (W - padSide * 2) / buckets.length;
@@ -8590,7 +8606,7 @@ function renderComboChart(state, flows, wrapId, opts = {}) {
     : `<span><i class="combo-dot" style="background:var(--red)"></i>Expenses</span>`;
 
   wrap.innerHTML = `
-    <svg class="combo-chart-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">
+    <svg class="combo-chart-svg" viewBox="0 0 ${W} ${H}" ${opts.width ? `width="${W}" height="${H}" preserveAspectRatio="xMinYMin meet"` : 'preserveAspectRatio="none"'}>
       <line x1="${padSide}" y1="${zeroY.toFixed(1)}" x2="${W - padSide}" y2="${zeroY.toFixed(1)}" class="combo-zero-line" />
       ${barsSvg}
       <polyline points="${linePts(cum)}" class="combo-line-cum" />
@@ -10747,7 +10763,7 @@ function renderMobChart(keepScroll = true) {
   document.getElementById('m-chart-end').value = isoToDisplay(mobChartState.end);
   document.getElementById('m-chart-bars').value = mobChartState.bars;
   if (!keepScroll) mobChartScroll = null;
-  renderComboChart(mobChartState, getCashFlowEvents(), 'm-home-trend-wrap');
+  renderComboChart(mobChartState, getCashFlowEvents(), 'm-home-trend-wrap', { width: 1200, height: 340, padBottom: 44 });
   // Zoomed ~2x: the chart is drawn wider than the screen inside a sideways scroller (the legend stays put).
   const svg = document.querySelector('#m-home-trend-wrap .combo-chart-svg'); if (!svg) return;
   const sc = document.createElement('div'); sc.className = 'm-chart-scroll';
