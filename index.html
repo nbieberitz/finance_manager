@@ -5549,7 +5549,7 @@ function ddMovable() { return roundCents(ddUnpaid().reduce((t, j) => t + eventAm
 function doordashAdvanceBar() {
   const adv = roundCents(ddUnpaid().reduce((t, j) => t + advAmt(j), 0));
   return (adv > 0 ? `<span class="mono" style="font-size:11px;color:var(--green)">· $${money(adv)} already on your card</span><button class="act-btn" onclick="undoCardMoves()">undo moves</button>` : '') +
-    `<button class="pill-btn" onclick="moveToCrimson()">Move to Crimson</button>`;
+    `<button class="pill-btn" onclick="ddCashPrompt('order')">Cash order</button><button class="pill-btn" onclick="ddCashPrompt('tip')">Cash tip</button><button class="pill-btn" onclick="moveToCrimson()">Move to Crimson</button>`;
 }
 async function moveToCrimson() {
   const avail = ddMovable();
@@ -5585,6 +5585,33 @@ function undoCardMoves() {
   ids.forEach(id => pendingEventWrites.add(id));
   logHistory('add', 'Undid DoorDash early moves to your card', { job: 'doordash' });
   save(); render();
+}
+
+// ── DoorDash cash: cash-on-delivery orders and cash tips ──
+// A cash tip is just cash income, so Cash on hand goes up right away. A cash-on-delivery order is two entries:
+// the cash collected (cash income now) and a negative unpaid DoorDash line for what DoorDash takes back, so the
+// week's payout total (and the bank deposit) comes out as earnings minus that amount while the cash stays counted.
+function addDoorDashCash(kind, cash, takesBack, quiet) {
+  cash = roundCents(cash); takesBack = roundCents(takesBack);
+  const date = todayISO(), stamp = Date.now(), tip = kind === 'tip';
+  const income = { id: 'o' + stamp, desc: tip ? 'DoorDash cash tip' : 'DoorDash cash on delivery', date, type: 'income', amount: cash, method: 'cash', titheDeductible: true };
+  if (tip) { const a = applyPocketRules('doordash', cash); if (a.length) income.pocketAllocations = a; }
+  otherMoney.push(income); pendingOtherWrites.add(income.id);
+  if (!tip) {
+    const take = { id: 'l' + stamp, client: getJob('doordash').label, date, status: 'unpaid', amount: -takesBack, job: 'doordash', title: `Cash on delivery: DoorDash takes back $${money(takesBack)}` };
+    lawnEvents.push(take); pendingEventWrites.add(take.id);
+  }
+  logHistory('other', tip ? `DoorDash cash tip — $${money(cash)} (cash)` : `DoorDash cash on delivery — $${money(cash)} in cash, $${money(takesBack)} comes off the next payout`, { job: 'doordash' });
+  save();
+  if (!quiet) { render(); toast(tip ? 'Cash tip added ✓' : 'Cash order added ✓'); }
+}
+function ddCashPrompt(kind) {
+  const ask = msg => { const raw = prompt(msg, ''); if (raw === null) return null; const v = roundCents(parseFloat(raw.replace(/[$,\s]/g, ''))); if (!(v > 0)) { alert('Enter an amount greater than 0.'); return null; } return v; };
+  if (kind === 'tip') { const t = ask('How much cash tip did you get? ($)'); if (t) addDoorDashCash('tip', t, 0); return; }
+  const cash = ask('How much cash did the customer pay you? ($)'); if (!cash) return;
+  const back = ask('How much does DoorDash take back from your next payout? ($)'); if (!back) return;
+  if (back > cash) { alert("DoorDash can't take back more than the cash you collected."); return; }
+  addDoorDashCash('order', cash, back);
 }
 
 // "mark selected as paid" on DoorDash: one period, one deposit, one history line.
@@ -10576,6 +10603,8 @@ function renderQuick() {
   root.innerHTML = `
     <button class="m-home-btn ${s ? 'c-rose' : 'c-green'} q-btn q-btn-main" onclick="quickStartOrEnd()">${s ? 'End Doordash' : 'Start Doordash'}</button>
     ${s ? `<div class="q-note">Doordash session in progress; Starting odometer: ${s.startOdometer}<br><a onclick="quickCancelSession()">Cancel session</a></div>` : ''}
+    ${enabledJobs.includes('doordash') ? `<button class="m-home-btn c-green q-btn" onclick="quickDashCash('order')">Cash on delivery</button>
+    <button class="m-home-btn c-green q-btn" onclick="quickDashCash('tip')">Cash tip</button>` : ''}
     <button class="m-home-btn c-blue q-btn" onclick="quickLogOdo()">Log odometer</button>
     <button class="m-home-btn c-purple q-btn" onclick="quickGas()">Get Gas</button>
     <button class="m-home-btn c-purple q-btn" onclick="quickMissedGas()">Forgot a fill-up</button>
@@ -10663,6 +10692,17 @@ async function quickLogOdo() {
   const v = await quickAsk('Log odometer', [{ id: 'odo', label: 'Odometer', kind: 'odo' }]);
   if (!v) return;
   if (upsertOdometerReading(todayISO(), v.odo, { silent: true })) { save(); quickConfirm('Entered ✓'); }
+}
+
+async function quickDashCash(kind) {
+  if (kind === 'tip') {
+    const v = await quickAsk('Cash tip', [{ id: 'cash', label: 'Tip you got in cash ($)', kind: 'num' }]); if (!v) return;
+    addDoorDashCash('tip', v.cash, 0, true); quickConfirm('Entered ✓'); return;
+  }
+  const v = await quickAsk('Cash on delivery', [{ id: 'cash', label: 'Cash the customer paid ($)', kind: 'num' }, { id: 'back', label: 'DoorDash takes back ($)', kind: 'num' }]);
+  if (!v) return;
+  if (v.back > v.cash) { alert("DoorDash can't take back more than the cash you collected."); return; }
+  addDoorDashCash('order', v.cash, v.back, true); quickConfirm('Entered ✓');
 }
 
 async function quickGas() { // same fields and steps as the Car page's gas fill-up form
