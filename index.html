@@ -5589,8 +5589,8 @@ function undoCardMoves() {
 
 // ── DoorDash cash: cash-on-delivery orders and cash tips ──
 // A cash tip is just cash income, so Cash on hand goes up right away. A cash-on-delivery order is two entries:
-// the cash collected (cash income now) and a negative unpaid DoorDash line for what DoorDash takes back, so the
-// week's payout total (and the bank deposit) comes out as earnings minus that amount while the cash stays counted.
+// the cash collected (cash income now) and a negative unpaid DoorDash line for the FULL order amount. Your pay
+// is already in that cash, so it isn't deposited again (the End DoorDash total includes it).
 function addDoorDashCash(kind, cash, takesBack, quiet, note) {
   cash = roundCents(cash); takesBack = roundCents(takesBack);
   const date = todayISO(), stamp = Date.now(), tip = kind === 'tip';
@@ -5610,10 +5610,7 @@ function ddCashPrompt(kind) {
   if (kind === 'tip') { const t = ask('How much cash tip did you get? ($)'); if (t) addDoorDashCash('tip', t, 0); return; }
   const cash = ask('How much did the customer pay you in cash? ($)'); if (!cash) return;
   const owed = ask('How much were they supposed to pay? ($)'); if (!owed) return;
-  const worked = ask('How much did you work for on this order? ($)'); if (!worked) return;
-  const back = roundCents(owed - worked);   // DoorDash takes back what they owed minus your pay
-  if (!(back > 0)) { alert("What you worked for has to be less than what they were supposed to pay."); return; }
-  addDoorDashCash('order', cash, back, false, `paid $${money(cash)}, owed $${money(owed)}, you worked for $${money(worked)}`);
+  addDoorDashCash('order', cash, owed, false, `paid $${money(cash)}, owed $${money(owed)}`);
 }
 
 // "mark selected as paid" on DoorDash: one period, one deposit, one history line.
@@ -10703,13 +10700,10 @@ async function quickDashCash(kind) {
   }
   const v = await quickAsk('Cash on delivery', [
     { id: 'cash', label: 'Amount the customer paid ($)', kind: 'num' },
-    { id: 'owed', label: 'Amount they were supposed to pay ($)', kind: 'num' },
-    { id: 'worked', label: 'Amount you worked for ($)', kind: 'num' }
+    { id: 'owed', label: 'Amount they were supposed to pay ($)', kind: 'num' }
   ]);
   if (!v) return;
-  const back = roundCents(v.owed - v.worked);   // DoorDash takes back what they owed minus your pay
-  if (!(back > 0)) { alert("What you worked for has to be less than what they were supposed to pay."); return; }
-  addDoorDashCash('order', v.cash, back, true, `paid $${money(v.cash)}, owed $${money(v.owed)}, you worked for $${money(v.worked)}`); quickConfirm('Entered ✓');
+  addDoorDashCash('order', v.cash, v.owed, true, `paid $${money(v.cash)}, owed $${money(v.owed)}`); quickConfirm('Entered ✓');
 }
 
 async function quickGas() { // same fields and steps as the Car page's gas fill-up form
