@@ -23,10 +23,6 @@
   window.IS_MOBILE_DEVICE = isMobile;
   try { if (sessionStorage.getItem('fm-unlocked') === '1') document.documentElement.classList.add('fm-unlocked'); } catch (e) {}
   if (/[?&]quick(=|&|$)/.test(location.search)) document.documentElement.classList.add('quick-mode');
-  // Phones show the PC layout, scaled up. RAISE MOBILE_SCALE to make everything bigger.
-  var MOBILE_SCALE = 1.4;
-  if (isMobile && screen.width < 700 && !/[?&]quick(=|&|$)/.test(location.search))
-    document.querySelector('meta[name="viewport"]').setAttribute('content', 'width=' + Math.round(screen.width / MOBILE_SCALE));
 })();
 </script>
 <title>Finance Manager</title>
@@ -861,9 +857,18 @@ tr:hover td { background: var(--surface2); }
    for the PC build.
    ══════════════════════════════════════════════════════════ */
 #mobile-app { display: none; }
+html.is-mobile #pc-app { display: none !important; }
+html.is-mobile #mobile-app { display: block !important; }
+html.is-mobile body { padding: 0; }
 
+.m-screen { display: none; min-height: 100vh; flex-direction: column; }
+.m-screen.active { display: flex; }
 
 /* ── Auth screen ─────────────────────────────────────────── */
+.m-auth {
+  flex: 1; display: flex; flex-direction: column; align-items: center;
+  justify-content: center; gap: 2.4rem; padding: 2rem 1.5rem; text-align: center;
+}
 .m-logo {
   font-family: 'Syne', sans-serif; font-size: 2rem; font-weight: 600; letter-spacing: -0.02em;
   background: linear-gradient(100deg, var(--green-bright) 0%, var(--green) 35%, var(--accent) 100%);
@@ -884,6 +889,15 @@ tr:hover td { background: var(--surface2); }
 /* ── Home screen ─────────────────────────────────────────── */
 .m-home-header { padding: 3rem 1.5rem 0.5rem; text-align: center; flex-shrink: 0; }
 /* Mobile home header at 2x: test mode button, profile picture, name, admin / refresh / sign out buttons */
+html.is-mobile #m-home-header .test-mode-btn { font-size: 20px; padding: 6px 22px; }
+html.is-mobile #m-home-header .auth-user { gap: 16px; font-size: 24px; }
+html.is-mobile #m-home-header .auth-user img { width: 56px; height: 56px; border-width: 2px; }
+html.is-mobile #m-home-header .auth-user .admin-badge { font-size: 20px; padding: 8px 22px; gap: 10px; }
+html.is-mobile #m-home-header .auth-user .btn-signout { font-size: 22px; padding: 4px 12px; border-radius: 8px; }
+.m-home-grid {
+  flex: 1; display: grid; grid-template-columns: 1fr 1fr; gap: 14px;
+  padding: 1.5rem 1.25rem 2.5rem; align-content: start;
+}
 .m-home-btn {
   aspect-ratio: 1; display: flex; flex-direction: column; align-items: center; justify-content: center;
   gap: 12px; border: 1px solid rgba(255,255,255,0.14);
@@ -904,20 +918,81 @@ tr:hover td { background: var(--surface2); }
 .m-home-btn.c-teal   { background: var(--grad-teal);   color: var(--teal-pale);  box-shadow: var(--shadow-card), 0 14px 28px -16px var(--teal-glow); }
 
 /* ── Shared page chrome ───────────────────────────────────── */
+.m-topbar {
+  display: flex; align-items: center; gap: 12px; padding: 1rem 1.25rem;
+  position: sticky; top: 0; background: var(--bg); border-bottom: 1px solid var(--border); z-index: 20; flex-shrink: 0;
+}
+.m-back-btn {
+  display: flex; align-items: center; gap: 4px; font-family: 'JetBrains Mono', monospace; font-size: 12px;
+  color: var(--text-muted); background: var(--surface2); border: 1px solid var(--border-mid);
+  border-radius: var(--radius-pill); padding: 7px 14px; cursor: pointer; flex-shrink: 0;
+  transition: color 0.15s var(--ease), border-color 0.15s var(--ease);
+}
+.m-back-btn:active { transform: scale(0.95); }
+.m-topbar-title { font-family: 'Syne', sans-serif; font-size: 15px; font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.m-page-body { flex: 1; padding: 1.1rem 1.25rem 3rem; min-width: 0; overflow-x: hidden; }
 
 /* ── Finance Overview ─────────────────────────────────────── */
+.m-overview-list { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.m-overview-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.m-overview-pair .metric, .m-overview-list .metric { min-width: 0; }
 /* One card per row: each card is the old half-width card scaled up about 2.06x (padding, label, number, accent bar), so its height-to-width proportion is unchanged. */
+.m-home-summary { display: grid; grid-template-columns: 1fr; gap: 12px; padding: 0.75rem 1.25rem 0.25rem; }
+.m-home-summary .metric { min-width: 0; padding: 2.27rem 2.58rem 2.06rem; }
+.m-home-summary .metric::before { height: 5px; }
+.m-home-summary .metric-label { font-size: 20.6px; margin-bottom: 16.5px; }
+.m-home-summary .metric-value { font-size: 3.3rem; }
 /* Bigger text on mobile: every mobile screen is zoomed 1.2x (change the number to taste). The Quick menu keeps its size, and the
    summary cards cancel the zoom because they are already large. */
+html.is-mobile:not(.quick-mode) .m-screen { zoom: 1.2; }
+html.is-mobile:not(.quick-mode) .m-home-summary { zoom: 0.8333; }
 /* "Last compared with bank" row at 2x; wraps onto extra lines because 2x is wider than a phone */
+html.is-mobile #m-home-summary .bank-compare-bar { flex-wrap: wrap; gap: 16px; padding: 14px 24px; border-radius: 28px; }
+html.is-mobile #m-home-summary .bank-compare-bar label { font-size: 24px; }
+html.is-mobile #m-home-summary .bank-compare-bar input[type="date"] { padding: 8px 16px; font-size: 24px; }
+html.is-mobile #m-home-summary .bank-compare-bar .pill-btn { font-size: 22px; padding: 8px 24px; }
+.m-home-jobs .jobs-grid { grid-template-columns: repeat(2, 1fr); }
 /* Bigger titles on mobile, on top of the 1.2x zoom (sizes here are before the zoom). The Quick menu keeps its own sizes. */
+html.is-mobile:not(.quick-mode) .m-topbar-title { font-size: 19px; }
+html.is-mobile:not(.quick-mode) .m-section-label { font-size: 15px; }
+html.is-mobile:not(.quick-mode) .m-card-title { font-size: 15px; }
+html.is-mobile:not(.quick-mode) .trend-card-title { font-size: 14px; }
+html.is-mobile:not(.quick-mode) .m-home-btn { font-size: 16.5px; }
+html.is-mobile:not(.quick-mode) .job-btn-label { font-size: 16px; }
 /* Trends on mobile: drawn about 2x wider than the screen and scrolled sideways */
 .m-chart-scroll { overflow-x: auto; overflow-y: hidden; -webkit-overflow-scrolling: touch; }
 .m-chart-scroll > .combo-chart-svg { width: auto; height: auto; max-width: none; }  /* drawn at true size (1 unit = 1px): nothing is scaled or stretched */
 .m-chart-scroll .combo-axis-label { font-size: 17px; }
 .m-chart-scroll .combo-line-cum, .m-chart-scroll .combo-line-net, .m-chart-scroll .combo-line-miles { stroke-width: 4px; }
 /* Trends card on mobile at 2x (real font and element sizes) */
+html.is-mobile #m-home-trends .trend-card-title { font-size: 28px; }
+html.is-mobile #m-home-trends .trend-controls { gap: 16px; }
+html.is-mobile #m-home-trends .trend-controls .date-field { width: 256px; }
+html.is-mobile #m-home-trends .trend-controls .date-field input[type="text"] { font-size: 26px; padding: 16px 64px 16px 20px; }
+html.is-mobile #m-home-trends .trend-controls .date-pick-btn { width: 48px; height: 48px; right: 8px; border-radius: 8px; }
+html.is-mobile #m-home-trends .trend-controls .date-pick-btn svg { width: 28px; height: 28px; }
+html.is-mobile #m-home-trends .trend-controls-to { font-size: 22px; }
+html.is-mobile #m-home-trends .trend-controls input[type="number"] { width: 128px !important; padding: 16px 20px; font-size: 24px; }
+html.is-mobile #m-home-trends .trend-controls select { min-width: 252px; padding: 16px 20px; font-size: 24px; }
+html.is-mobile #m-home-trends .combo-legend { gap: 28px; font-size: 20px; }
+html.is-mobile #m-home-trends .combo-legend span { gap: 10px; }
+html.is-mobile #m-home-trends .combo-dot { width: 16px; height: 16px; }
+html.is-mobile #m-home-trends .combo-line-swatch { width: 28px; border-top-width: 4px; }
 /* Home Jobs tiles on mobile at the same 2x size as Trends, one per row so the names fit */
+html.is-mobile #m-home-jobs .jobs-grid { grid-template-columns: 1fr; gap: 16px; }
+html.is-mobile #m-home-jobs .job-btn { aspect-ratio: auto; gap: 16px; padding: 32px 16px; }
+html.is-mobile #m-home-jobs .job-btn-icon { width: 104px; height: 104px; font-size: 50px; }
+html.is-mobile #m-home-jobs .job-btn-icon svg { width: 60px; height: 60px; }
+html.is-mobile #m-home-jobs .job-btn-label { font-size: 28px; }
+html.is-mobile #m-home-jobs .job-btn-sub { font-size: 20px; }
+/* Phones: job pages are the PC ones, shown bigger. Change the zoom number to resize them. */
+html.is-mobile.m-job-open #pc-app { display: block !important; zoom: 1.4; }
+html.is-mobile.m-job-open #mobile-app { display: none !important; }
+html.is-mobile.m-job-open #pc-app header { display: none; }
+html.is-mobile.m-job-open #pc-app th:nth-child(4), html.is-mobile.m-job-open #pc-app td:nth-child(4) { display: table-cell; }
+html.is-mobile.m-job-open #pc-app table { display: block; overflow-x: auto; }
+html.is-mobile.m-job-open #pc-app :is(th, td, input, select) { font-size: 16px; }
+html.is-mobile.m-job-open #pc-app :is(.pill-btn, .act-btn) { font-size: 15px; padding: 8px 14px; }
 #m-passcode { display: none; position: fixed; inset: 0; z-index: 100000; align-items: center; justify-content: center; background: var(--bg); padding: 1.5rem; }
 html.is-mobile:not(.fm-unlocked) #m-passcode { display: flex; }
 .m-pass-card { width: 100%; max-width: 320px; display: flex; flex-direction: column; align-items: center; gap: 14px; text-align: center; }
@@ -925,6 +1000,38 @@ html.is-mobile:not(.fm-unlocked) #m-passcode { display: flex; }
 #m-pass-input { width: 100%; text-align: center; font-size: 18px; letter-spacing: 0.15em; }
 
 /* ── Generic list card (Pockets / Jobs / Wishlist / Income) ── */
+.m-card {
+  background: var(--surface-grad); border: 1px solid var(--border); border-radius: var(--radius);
+  padding: 0.95rem 1.1rem; box-shadow: var(--shadow-card); margin-bottom: 10px; min-width: 0;
+}
+.m-card-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-width: 0; }
+.m-card-title { font-weight: 500; flex: 1; min-width: 0; overflow-wrap: break-word; }
+.m-card-value { font-family: 'JetBrains Mono', monospace; font-size: 13px; white-space: nowrap; }
+.m-card-sub { font-size: 11.5px; color: var(--text-muted); margin-top: 5px; line-height: 1.5; overflow-wrap: break-word; }
+.m-section-label {
+  font-family: 'Syne', sans-serif; font-size: 12px; font-weight: 600; color: var(--text-muted);
+  text-transform: uppercase; letter-spacing: 0.05em; margin: 1.5rem 0 0.7rem;
+}
+.m-section-label:first-child { margin-top: 0; }
+.m-progress-track { height: 5px; border-radius: 999px; background: var(--surface3); overflow: hidden; margin-top: 9px; }
+.m-progress-fill { height: 100%; border-radius: 999px; }
+.m-summary-line { font-size: 12px; color: var(--text-muted); margin-bottom: 10px; }
+.m-expand-toggle {
+  background: none; border: none; color: var(--text-faint); font-family: 'JetBrains Mono', monospace;
+  font-size: 11px; cursor: pointer; padding: 6px 0 0; width: 100%; text-align: left;
+}
+.m-sub-rows { display: none; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border); }
+.m-sub-rows.open { display: block; }
+.m-sub-row { display: flex; justify-content: space-between; gap: 8px; padding: 7px 0; font-size: 12.5px; border-bottom: 1px solid var(--border); }
+.m-sub-row:last-child { border-bottom: none; }
+.m-sub-row-main { flex: 1; min-width: 0; color: var(--text-muted); overflow-wrap: break-word; }
+.m-sub-row-amt { font-family: 'JetBrains Mono', monospace; white-space: nowrap; }
+.m-section-label { display: flex; align-items: center; justify-content: space-between; }
+.m-job-add-btn {
+  width: 100%; margin-top: 1.5rem; padding: 14px; border-radius: var(--radius-sm);
+  border: 1.5px dashed var(--border-mid); background: transparent; color: var(--text-muted);
+  font-family: 'Syne', sans-serif; font-size: 13px; font-weight: 600; cursor: pointer;
+}
 .m-admin-badge-btn {
   position: fixed; top: 14px; right: 14px; z-index: 20; display: none;
   font-family: 'JetBrains Mono', monospace; font-size: 10px; padding: 5px 10px;
@@ -1468,7 +1575,9 @@ textarea.backup-input { resize: vertical; min-height: 110px; line-height: 1.5; }
 }
 /* Don't sit on top of the test-mode banner's Exit button, or the mobile admin badge */
 body.test-mode-active #sync-indicator { top: 58px; }
+html.is-mobile .m-admin-badge-btn { right: 62px; }
 /* on the home screen the admin badge sits inline in the header instead */
+html:has(#m-screen-home.active) .m-admin-badge-btn { display: none !important; }
 .bs-name-btn { display: block; background: none; border: 0; padding: 0; margin: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; }
 .bs-name-btn:hover { opacity: .8; }
 /* ── Quick screen (index.html?quick) ── --q-k scales sizes up when a phone shows the page at "desktop site" width (1 normally) */
@@ -1499,23 +1608,6 @@ html.quick-mode #payment-modal > div, html.quick-mode #bank-split-modal .modal-b
 .modal-box { zoom: var(--q-k, 1); max-height: calc(88vh / var(--q-k, 1)); }
 .admin-users-list { max-height: calc(54vh / var(--q-k, 1)); }
 .bs-list { max-height: calc(40vh / var(--q-k, 1)); }
-/* Phones: PC layout with bigger sizes (overall scale is MOBILE_SCALE near the top) */
-html.is-mobile:not(.quick-mode) #pc-app th:nth-child(4), html.is-mobile:not(.quick-mode) #pc-app td:nth-child(4) { display: table-cell; }
-html.is-mobile:not(.quick-mode) #pc-app table { display: block; overflow-x: auto; }
-html.is-mobile:not(.quick-mode) #pc-app :is(th, td) { font-size: 15px; }
-html.is-mobile:not(.quick-mode) #pc-app :is(.pill-btn, .act-btn) { font-size: 15px; padding: 8px 14px; }
-html.is-mobile:not(.quick-mode) #pc-app :is(.bs-row, .tithe-split), html.is-mobile:not(.quick-mode) #pc-app :has(> .metric) { grid-template-columns: 1fr; }
-html.is-mobile:not(.quick-mode) #pc-app .metric-value { font-size: 34px; }
-html.is-mobile:not(.quick-mode) #pc-app .metric-label { font-size: 15px; }
-html.is-mobile:not(.quick-mode) #pc-app .trend-card-title { font-size: 24px; }
-html.is-mobile:not(.quick-mode) #pc-app .trend-controls :is(input, select) { font-size: 20px; padding: 12px; }
-html.is-mobile:not(.quick-mode) #pc-app .combo-legend { font-size: 17px; flex-wrap: wrap; }
-html.is-mobile:not(.quick-mode) #pc-app .jobs-grid { grid-template-columns: 1fr; }
-html.is-mobile:not(.quick-mode) #pc-app .job-btn { aspect-ratio: auto; gap: 14px; padding: 28px 16px; }
-html.is-mobile:not(.quick-mode) #pc-app .job-btn-icon { width: 90px; height: 90px; font-size: 42px; }
-html.is-mobile:not(.quick-mode) #pc-app .job-btn-icon svg { width: 52px; height: 52px; }
-html.is-mobile:not(.quick-mode) #pc-app .job-btn-label { font-size: 24px; }
-html.is-mobile:not(.quick-mode) #pc-app .job-btn-sub { font-size: 17px; }
 </style>
 </head>
 <body>
@@ -2691,6 +2783,95 @@ html.is-mobile:not(.quick-mode) #pc-app .job-btn-sub { font-size: 17px; }
 </div>
 <div id="quick-msg" class="q-msg"></div>
 
+<div id="mobile-app">
+  <button class="m-admin-badge-btn" id="m-admin-badge-btn" onclick="openAdminModal()">⚙ admin</button>
+
+
+  <!-- Not signed in -->
+  <div class="m-screen" id="m-screen-auth">
+    <div class="m-auth">
+      <div class="m-logo">Finance Manager</div>
+      <button class="m-signin-btn" onclick="mobileSignIn()">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 3h4a2 2 0 012 2v14a2 2 0 01-2 2h-4M10 17l5-5-5-5M15 12H3"/></svg>
+        Sign in with Google
+      </button>
+    </div>
+  </div>
+
+  <!-- Signed in: home -->
+  <div class="m-screen" id="m-screen-home">
+    <div class="m-home-header" id="m-home-header"><div class="m-logo" style="font-size:3.2rem">Finance Manager</div></div>
+    <div class="m-home-summary" id="m-home-summary"></div>
+    <div class="m-home-trends" id="m-home-trends" style="padding:0.5rem 1.25rem 0.25rem"></div>
+    <div class="m-home-jobs" id="m-home-jobs" style="padding:0.5rem 1.25rem 0.25rem"></div>
+    <div class="m-home-grid">
+      <button class="m-home-btn c-purple" onclick="mShowPage('pockets')">
+        <svg viewBox="0 0 24 24"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0016.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 002 8.5c0 2.29 1.51 4.04 3 5.5l7 7z"/></svg>
+        Pockets
+      </button>
+      <button class="m-home-btn c-blue" onclick="mOpenIncome()">
+        <svg viewBox="0 0 24 24"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 000 7h5a3.5 3.5 0 010 7H6"/></svg>
+        Income &amp; Expenses
+      </button>
+      <button class="m-home-btn c-rose" onclick="mShowPage('wishlist')">
+        <svg viewBox="0 0 24 24"><path d="M6 2l-3 4v14a2 2 0 002 2h14a2 2 0 002-2V6l-3-4z"/><line x1="3" y1="6" x2="21" y2="6"/><path d="M16 10a4 4 0 01-8 0"/></svg>
+        My Wishlist
+      </button>
+      <button class="m-home-btn c-teal" onclick="mOpenHistory()">
+        <svg viewBox="0 0 24 24"><path d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+        All History
+      </button>
+    </div>
+  </div>
+
+  <!-- Finance Overview -->
+  <div class="m-screen" id="m-screen-overview">
+    <div class="m-topbar">
+      <button class="m-back-btn" onclick="mGoHome()">← Back</button>
+      <div class="m-topbar-title">Finance Overview</div>
+    </div>
+    <div class="m-page-body">
+      <div class="m-overview-list" id="m-overview-list"></div>
+    </div>
+  </div>
+
+  <!-- Pockets -->
+  <div class="m-screen" id="m-screen-pockets">
+    <div class="m-topbar">
+      <button class="m-back-btn" onclick="mGoHome()">← Back</button>
+      <div class="m-topbar-title">Pockets</div>
+    </div>
+    <div class="m-page-body" id="m-pockets-body"></div>
+  </div>
+
+  <!-- Jobs -->
+  <div class="m-screen" id="m-screen-income">
+    <div class="m-topbar">
+      <button class="m-back-btn" onclick="mGoHome()">← Back</button>
+      <div class="m-topbar-title">Income &amp; Expenses</div>
+    </div>
+    <div class="m-page-body" id="m-income-body"></div>
+  </div>
+
+  <!-- My Wishlist -->
+  <div class="m-screen" id="m-screen-wishlist">
+    <div class="m-topbar">
+      <button class="m-back-btn" onclick="mGoHome()">← Back</button>
+      <div class="m-topbar-title">My Wishlist</div>
+    </div>
+    <div class="m-page-body" id="m-wishlist-body"></div>
+  </div>
+
+  <!-- All History -->
+  <div class="m-screen" id="m-screen-history">
+    <div class="m-topbar">
+      <button class="m-back-btn" onclick="mGoHome()">← Back</button>
+      <div class="m-topbar-title">All History</div>
+    </div>
+    <div class="m-page-body" id="m-history-body"></div>
+  </div>
+
+</div><!-- /#mobile-app -->
 
 <script>
 // ── Firebase ──────────────────────────────────────────────
@@ -2740,7 +2921,7 @@ function loadFromFirestore() {
   detachListeners();
 
   historyLog = []; historyTotal = null; historyReady = false; historyLoadError = false; fhPageEntries = []; historyVersion++;
-
+  mHistoryLoaded = false; mHistoryEntries = [];
   pendingHistoryEntries = [];
 
   // Track first fire of all listeners before doing initial render
@@ -3136,7 +3317,7 @@ function resetLocalState() {
   clients = []; lawnEvents = []; otherMoney = []; wishlist = [];
   pockets = []; pocketRules = []; recurringRules = []; odometerLog = [];
   historyLog = []; historyTotal = null; historyReady = false; historyLoadError = false; fhPageEntries = []; historyVersion++;
-
+  mHistoryLoaded = false; mHistoryEntries = [];
   balances = { bank: 0, cash: 0 };
   bankAccountsRaw = {}; bankSplitLastAcct = null; bankSpots = {}; dashSession = null; dashLoaded = false;
   lastBankCompare = ''; jobEarnPercent = {}; netCashGoal = { amount: null, date: '', days: null };
@@ -3295,7 +3476,7 @@ auth.onAuthStateChanged(user => {
     const badge = document.getElementById('backup-badge');
     if (badge) badge.style.display = 'none';
     area.innerHTML = `
-      <button class="btn-signin" onclick="quickSignIn()">
+      <button class="btn-signin" onclick="signIn()">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 3h4a2 2 0 012 2v14a2 2 0 01-2 2h-4M10 17l5-5-5-5M15 12H3"/></svg>
         Sign in with Google
       </button>`;
@@ -3786,6 +3967,7 @@ function openJob(id) {
 
 function closeJob() {
   currentJobId = null;
+  document.documentElement.classList.remove('m-job-open');
   document.getElementById('job-view').style.display = 'none';
   document.getElementById('main-view').style.display = 'block';
   window.scrollTo(0, 0);
@@ -3801,6 +3983,7 @@ function openCaIt() {
 
 function closeCaIt() {
   currentJobId = null;
+  document.documentElement.classList.remove('m-job-open');
   document.getElementById('ca-it-view').style.display = 'none';
   document.getElementById('main-view').style.display = 'block';
   render();
@@ -4275,6 +4458,7 @@ function updateTestModeUI() {
     document.body.classList.remove('test-mode-active');
     if (btn) btn.style.display = currentUser ? '' : 'none';
   }
+  if (window.IS_MOBILE_DEVICE && typeof renderMobileHomeHeader === 'function') renderMobileHomeHeader();
   updateBackupBadge();
 }
 
@@ -5093,6 +5277,7 @@ if (recurringOpen) renderRecurringList();
 if (currentJobId === 'ca_it') renderItChecks();
 if (currentJobId === 'car') renderCarView();
 renderAllHistory();
+if (window.IS_MOBILE_DEVICE) renderMobileApp({ netCash, unpaid, check, itUncashed, paidJobs, itCashed, income, expenses, tithe, titheOwed, balances });
 }
 
 function historyEntryHTML(h) {
@@ -6337,6 +6522,7 @@ function openGenericJob(id) {
 
 function closeGenericJob() {
   currentJobId = null;
+  document.documentElement.classList.remove('m-job-open');
   document.getElementById('generic-job-view').style.display = 'none';
   document.getElementById('main-view').style.display = 'block';
   render();
@@ -6644,6 +6830,7 @@ function updateAdminUI() {
   const mBtn = document.getElementById('m-admin-badge-btn');
   if (btn) btn.style.display = isAdmin ? 'inline-flex' : 'none';
   if (mBtn) mBtn.style.display = isAdmin ? 'flex' : 'none';
+  if (window.IS_MOBILE_DEVICE && typeof renderMobileHomeHeader === 'function') renderMobileHomeHeader();
 }
 
 function openAdminModal() { document.getElementById('admin-modal').style.display = 'flex'; }
@@ -8168,6 +8355,7 @@ function openCarJob() {
 
 function closeCarJob() {
   currentJobId = null;
+  document.documentElement.classList.remove('m-job-open');
   document.getElementById('car-view').style.display = 'none';
   document.getElementById('main-view').style.display = 'block';
   render();
@@ -8516,9 +8704,7 @@ function renderMainChart() {
   document.getElementById('main-chart-start').value = isoToDisplay(mainChartState.start);
   document.getElementById('main-chart-end').value = isoToDisplay(mainChartState.end);
   document.getElementById('main-chart-bars').value = mainChartState.bars;
-  renderComboChart(mainChartState, getCashFlowEvents(), 'trend-bar-wrap', window.IS_MOBILE_DEVICE ? { width: 1000, height: 340, padBottom: 44 } : undefined);
-  const svg = window.IS_MOBILE_DEVICE && document.querySelector('#trend-bar-wrap .combo-chart-svg');
-  if (svg) { const sc = document.createElement('div'); sc.className = 'm-chart-scroll'; svg.parentNode.insertBefore(sc, svg); sc.appendChild(svg); sc.scrollLeft = sc.scrollWidth; }
+  renderComboChart(mainChartState, getCashFlowEvents(), 'trend-bar-wrap');
 }
 
 let mainChartState = defaultChartRange();
@@ -10417,6 +10603,14 @@ async function confirmRestore() {
 // ══════════════════════════════════════════════════════════
 
 // ── Navigation ────────────────────────────────────────────
+function mShowPage(name) {
+  document.documentElement.classList.remove('m-job-open');
+  document.querySelectorAll('.m-screen').forEach(el => el.classList.remove('active'));
+  const el = document.getElementById('m-screen-' + name);
+  if (el) el.classList.add('active');
+  window.scrollTo(0, 0);
+}
+function mGoHome() { mShowPage('home'); }
 
 // ══════════════════════════════════════════════════════════
 // QUICK SCREEN (index.html?quick) — big buttons for DoorDash,
@@ -10618,6 +10812,106 @@ function mobileSignIn() {
   });
 }
 
+auth.onAuthStateChanged(user => {
+  if (!window.IS_MOBILE_DEVICE) return;
+  mShowPage(user ? 'home' : 'auth');
+});
+
+// ── Render dispatcher (called from the end of render()) ──
+function renderMobileApp(d) {
+  renderMobileHomeHeader();
+  renderMobileHomeSummary(d);
+  renderMobileHomeTrends();
+  renderMobileHomeJobs();
+  renderMobilePockets();
+  renderMobileIncomeExpenses();
+  renderMobileWishlist();
+  renderMobileHistory();
+}
+
+// ── Home screen: the PC Trends chart (own range state; same chart code) ──
+let mobChartState = defaultChartRange();
+let mobChartScroll = null;   // last sideways scroll position of the home Trends chart (null = start at the newest dates)
+function renderMobChart(keepScroll = true) {
+  if (!document.getElementById('m-chart-start')) return;
+  document.getElementById('m-chart-start').value = isoToDisplay(mobChartState.start);
+  document.getElementById('m-chart-end').value = isoToDisplay(mobChartState.end);
+  document.getElementById('m-chart-bars').value = mobChartState.bars;
+  if (!keepScroll) mobChartScroll = null;
+  renderComboChart(mobChartState, getCashFlowEvents(), 'm-home-trend-wrap', { width: 1200, height: 340, padBottom: 44 });
+  // Zoomed ~2x: the chart is drawn wider than the screen inside a sideways scroller (the legend stays put).
+  const svg = document.querySelector('#m-home-trend-wrap .combo-chart-svg'); if (!svg) return;
+  const sc = document.createElement('div'); sc.className = 'm-chart-scroll';
+  svg.parentNode.insertBefore(sc, svg); sc.appendChild(svg);
+  sc.addEventListener('scroll', () => { mobChartScroll = sc.scrollLeft; }, { passive: true });
+  const apply = () => { sc.scrollLeft = mobChartScroll == null ? sc.scrollWidth : mobChartScroll; };
+  if (sc.clientWidth > 0) apply();
+  else { const ro = new ResizeObserver(() => { if (sc.clientWidth > 0) { apply(); ro.disconnect(); } }); ro.observe(sc); }  // screen is hidden right now
+}
+function setMobChartRange() {
+  const startRaw = document.getElementById('m-chart-start').value.trim(), endRaw = document.getElementById('m-chart-end').value.trim();
+  const start = startRaw ? parseDateStrict(startRaw) : null, end = endRaw ? parseDateStrict(endRaw) : null;
+  if ((startRaw && !start) || (endRaw && !end)) { badDate(); return; }
+  if ((end || mobChartState.end) < (start || mobChartState.start)) { alert("The chart range can't end before it starts."); return; }
+  if (start) mobChartState.start = start;
+  if (end) mobChartState.end = end;
+  const bars = parseInt(document.getElementById('m-chart-bars').value, 10);
+  if (bars > 0) mobChartState.bars = bars;
+  renderMobChart(false);
+}
+function applyMobChartPreset(preset) {
+  if (!preset) return;
+  const r = presetRange(preset);
+  mobChartState.start = r.start; mobChartState.end = r.end;
+  renderMobChart(false);
+  document.getElementById('m-chart-preset').value = '';
+}
+function renderMobileHomeTrends() {
+  const el = document.getElementById('m-home-trends'); if (!el) return;
+  if (!el.firstChild) el.innerHTML = `
+    <div class="trend-card" style="padding:0.9rem 0 0.2rem">
+      <div class="trend-card-head" style="padding:0 1rem"><span class="trend-card-title">Trends</span></div>
+      <div class="trend-controls">
+        <div class="date-field">
+          <input type="text" id="m-chart-start" placeholder="MM/DD/YYYY" onchange="setMobChartRange()" />
+          <button type="button" class="date-pick-btn" onclick="openDatePicker('m-chart-start')" aria-label="Pick start date"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg></button>
+          <input type="date" id="m-chart-start-picker" class="date-picker-hidden" onchange="applyDatePicker('m-chart-start'); setMobChartRange()" tabindex="-1" />
+        </div>
+        <span class="trend-controls-to">to</span>
+        <div class="date-field">
+          <input type="text" id="m-chart-end" placeholder="MM/DD/YYYY" onchange="setMobChartRange()" />
+          <button type="button" class="date-pick-btn" onclick="openDatePicker('m-chart-end')" aria-label="Pick end date"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg></button>
+          <input type="date" id="m-chart-end-picker" class="date-picker-hidden" onchange="applyDatePicker('m-chart-end'); setMobChartRange()" tabindex="-1" />
+        </div>
+        <input type="number" id="m-chart-bars" min="2" max="60" step="1" style="width:64px" onchange="setMobChartRange()" title="Number of bars" />
+        <select id="m-chart-preset" onchange="applyMobChartPreset(this.value)">
+          <option value="">Custom range</option><option value="7d">Last 7 days</option><option value="2w">Last 2 weeks</option>
+          <option value="1m">Last month</option><option value="2m">Last 2 months</option><option value="6m">Last 6 months</option><option value="1y">Last year</option>
+        </select>
+      </div>
+      <div id="m-home-trend-wrap" class="combo-chart-wrap"></div>
+    </div>`;
+  renderMobChart();
+}
+
+// ── Home screen: the PC Jobs tile bar. Tapping a tile opens the mobile Jobs page, scrolled to that job. ──
+let mJobSort = 'default';
+function setMJobSort(v) { mJobSort = v; renderMobileHomeJobs(); }
+function mOpenJob(id) {   // phones use the PC job page itself, so it has every desktop feature
+  document.documentElement.classList.add('m-job-open');
+  openJob(id);
+}
+function renderMobileHomeJobs() {
+  const el = document.getElementById('m-home-jobs'); if (!el) return;
+  if (!el.firstChild) el.innerHTML = `
+    <div class="trend-card" style="padding:0.9rem 0 0.2rem">
+      <div class="trend-card-head" style="padding:0 1rem"><span class="trend-card-title">Jobs</span>
+        <select id="m-job-sort" class="sort-select" onchange="setMJobSort(this.value)"><option value="default">Default order</option><option value="balance_desc">Open balance (high → low)</option></select>
+      </div>
+      <div class="jobs-grid" id="m-jobs-grid" style="padding:0.5rem 1rem 1rem"></div>
+    </div>`;
+  renderJobsGrid('m-jobs-grid', 'mOpenJob', mJobSort);
+}
 
 // ── Mobile passcode: hardcoded for now (compared ignoring case, since phone keyboards capitalize the first letter) ──
 const MOBILE_PASSCODE = 'airplanes';
@@ -10633,6 +10927,321 @@ function mCheckPasscode() {
   }
 }
 
+// ── Home screen header: title, who's signed in, refresh / test mode / sign out ──
+function renderMobileHomeHeader() {
+  const el = document.getElementById('m-home-header'); if (!el) return;
+  const u = currentUser;
+  const testBtn = u ? `<button class="test-mode-btn" style="display:inline-block" onclick="${testMode ? 'exitTestMode()' : 'enterTestMode()'}">${testMode ? '⚗ exit test mode' : '⚗ test mode'}</button>` : '';
+  // Same arrangement as the desktop header: title (+ test mode) on the left, who's signed in / refresh / sign out on the right.
+  // On a narrow phone the right group wraps onto its own line, still right-aligned.
+  el.innerHTML = `
+    <div style="text-align:left">
+      <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px 14px">
+        <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
+          <div>
+            <div class="m-logo" style="font-size:3.2rem;text-align:left">Finance Manager</div>
+            <div style="font-family:'JetBrains Mono',monospace;font-size:20px;letter-spacing:0.18em;text-transform:uppercase;color:var(--text-faint);margin-top:2px">Personal Ledger</div>
+          </div>
+          ${testBtn}
+        </div>
+        ${u ? `<div class="auth-user" style="margin-left:auto;flex-wrap:wrap;justify-content:flex-end"><span class="sync-dot"></span><img src="${ajEsc(u.photoURL || '')}" onerror="this.style.display='none'" /><span>${ajEsc(u.displayName || u.email || '')}</span>${isAdmin ? '<button class="admin-badge" style="display:inline-flex" onclick="openAdminModal()">⚙ admin</button>' : ''}<button class="btn-signout" onclick="refreshData()">↻ refresh</button><button class="btn-signout" onclick="signOut()">sign out</button></div>` : ''}
+      </div>
+      ${testMode ? `<div style="color:#fb923c;font-size:11px;margin-top:8px">TEST MODE — changes aren't saved</div>` : ''}
+      <div style="height:1px;margin-top:14px;background:linear-gradient(90deg,var(--green),var(--amber) 70%,transparent)"></div>
+    </div>`;
+}
+
+// ── Home screen: the same figures as the desktop cards, shown above the buttons ──
+function renderMobileHomeSummary(d) {
+  const el = document.getElementById('m-home-summary'); if (!el) return;
+  el.innerHTML = `
+    <div class="bank-compare-bar" style="grid-column:1 / -1">
+      <label for="m-last-bank-compare">Last compared with bank:</label>
+      <input type="date" id="m-last-bank-compare" value="${lastBankCompare || ''}" onchange="setLastBankCompare(this.value)" />
+      <button type="button" class="pill-btn" onclick="setLastBankCompareToday()">Set to Today</button>
+    </div>
+    <div class="metric green"><div class="metric-label">Net cash</div><div class="metric-value">$${d.netCash.toFixed(2)}</div></div>
+    <div class="metric amber"><div class="metric-label">Owed to you</div><div class="metric-value">$${(d.unpaid + d.check + d.itUncashed).toFixed(2)}</div></div>
+    <div class="metric blue"><div class="metric-label">Total earned</div><div class="metric-value">$${(d.paidJobs + d.itCashed + d.income).toFixed(2)}</div></div>
+    <div class="metric red"><div class="metric-label">Expenses</div><div class="metric-value">$${d.expenses.toFixed(2)}</div></div>
+    <div class="metric tithe${d.titheOwed > 0 ? ' tithe-active' : ''}"><div class="metric-label">Tithe owed</div><div class="metric-value">$${d.titheOwed.toFixed(2)}</div></div>
+    ${mobileCashAndBankHTML(d.balances)}`;
+}
+
+// ── Finance Overview ──────────────────────────────────────
+function renderMobileOverview(d) {
+  const list = document.getElementById('m-overview-list');
+  if (!list) return;
+  const owedParts = [d.unpaid>0?'$'+d.unpaid.toFixed(2)+' unpaid':'', d.check>0?'$'+d.check.toFixed(2)+' by check':'', d.itUncashed>0?'$'+d.itUncashed.toFixed(2)+' uncashed':''].filter(Boolean);
+  list.innerHTML = `
+    <div class="trend-card">
+      <div class="trend-card-head"><span class="trend-card-title">Cash over time</span><span id="m-trend-delta-badge"></span></div>
+      <div id="m-trend-line-wrap" class="trend-line-wrap"></div>
+    </div>
+    <div class="trend-card">
+      <div class="trend-card-head">
+        <span class="trend-card-title">Income vs. expenses</span>
+        <span class="trend-legend-mini"><span class="trend-legend-dot" style="background:var(--green)"></span>In <span class="trend-legend-dot" style="background:var(--red)"></span>Out</span>
+      </div>
+      <div id="m-trend-bar-wrap" class="trend-bar-wrap"></div>
+    </div>
+    <div class="bank-compare-bar">
+      <label for="m-last-bank-compare">Last compared with bank:</label>
+      <input type="date" id="m-last-bank-compare" value="${lastBankCompare || ''}" onchange="setLastBankCompare(this.value)" />
+      <button type="button" class="pill-btn" onclick="setLastBankCompareToday()">Set to Today</button>
+    </div>
+    <div class="metric green"><div class="metric-label">Net cash</div><div class="metric-value">$${d.netCash.toFixed(2)}</div><div class="metric-sub">paid + payroll + income − expenses − tithe</div></div>
+    <div class="metric amber"><div class="metric-label">Owed to you</div><div class="metric-value">$${(d.unpaid+d.check+d.itUncashed).toFixed(2)}</div><div class="metric-sub">${owedParts.join(' · ') || '&nbsp;'}</div></div>
+    <div class="metric blue"><div class="metric-label">Total earned</div><div class="metric-value">$${(d.paidJobs+d.itCashed+d.income).toFixed(2)}</div><div class="metric-sub">events + payroll + other income</div></div>
+    <div class="metric red"><div class="metric-label">Expenses</div><div class="metric-value">$${d.expenses.toFixed(2)}</div><div class="metric-sub">&nbsp;</div></div>
+    <div class="metric tithe${d.titheOwed>0?' tithe-active':''}">
+      <div class="metric-label">Tithe owed</div>
+      <div class="metric-value">$${d.titheOwed.toFixed(2)}</div>
+      <div class="metric-sub">${d.titheOwed>0?`$${d.tithe.bank.toFixed(2)} bank · $${d.tithe.cash.toFixed(2)} cash`:'10% of paid events + other income'}</div>
+    </div>
+    <div class="m-overview-pair">${mobileCashAndBankHTML(d.balances)}</div>
+  `;
+  // Reuses the exact desktop chart renderers, just pointed at the mobile
+  // element ids — and always the full history, since mobile has no
+  // 1M/3M/6M/1Y toggle.
+  renderTrendLineChart(buildCashTimeline(), 'm-trend-line-wrap', 'm-trend-delta-badge');
+  renderTrendBarChart(buildMonthlyTotals(), 'm-trend-bar-wrap');
+}
+
+// ── Pockets ───────────────────────────────────────────────
+function renderMobilePockets() {
+  const wrap = document.getElementById('m-pockets-body');
+  if (!wrap) return;
+  const sumPockets = sumPocketBalances();
+  const free = freeAmount();
+
+  let pocketsHtml;
+  if (!pockets.length) {
+    pocketsHtml = `<div class="empty-state">No pockets yet. Add one above — link it to a wishlist item, or leave it unlinked for a general fund like an emergency fund.</div>`;
+  } else {
+    pocketsHtml = pockets.map(p => {
+      const item = getWishlistItem(p.wishlistItemId);
+      const price = item ? parseFloat(item.price) : null;
+      const pct = price ? Math.min(100, pctFloor(p.balance||0, price)) : null;
+      const isComplete = price && (p.balance||0) >= price;
+      const color = getPocketColor(p.id);
+      const rulesForPocket = pocketRules.filter(r => r.pocketId === p.id);
+      const rulesText = rulesForPocket.map(r => pocketRuleDescription(r)).join(', ');
+      return `<div class="m-card">
+        <div class="m-card-row">
+          <div class="m-card-title">${p.name}${isComplete ? ' <span class="pocket-complete-badge">✓ GOAL MET</span>' : ''}</div>
+          <div class="m-card-value" style="color:${isComplete?COLOR_GREEN:color}">$${(p.balance||0).toFixed(2)}${price?` / $${price.toFixed(2)}`:''}</div>
+        </div>
+        <div class="m-card-sub">${item ? `→ ${item.title}` : (p.wishlistItemId ? '(linked item removed)' : 'General fund')}${rulesText ? ` · ${rulesText}` : ''}</div>
+        ${price ? `<div class="m-progress-track"><div class="m-progress-fill" style="width:${pct}%;background:${isComplete?COLOR_GREEN:color}"></div></div>` : ''}
+      </div>`;
+    }).join('');
+  }
+
+  // Same summary-grid / section markup the desktop Pockets page uses —
+  // those classes aren't desktop-scoped, so reusing them here gives the
+  // mobile page the same boxed-card look instead of bare text.
+  wrap.innerHTML = `
+    <div class="summary-grid">
+      <div class="metric green"><div class="metric-label">Net cash</div><div class="metric-value">$${lastNetCash.toFixed(2)}</div></div>
+      <div class="metric"><div class="metric-label">Free / Savings</div><div class="metric-value">$${free.toFixed(2)}</div></div>
+      <div class="metric blue"><div class="metric-label">In pockets</div><div class="metric-value">$${sumPockets.toFixed(2)}</div></div>
+    </div>
+
+    <section>
+      <div class="section-header static">
+        <div class="section-title">
+          <svg viewBox="0 0 24 24"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="15" y2="12"/><line x1="3" y1="18" x2="9" y2="18"/></svg>
+          Distribution of Funds
+        </div>
+      </div>
+      <div style="padding:1.1rem 1.25rem">
+        <div id="m-pk-funds-bar-wrap"></div>
+        <div class="funds-legend" id="m-pk-funds-legend"></div>
+      </div>
+    </section>
+
+    <section>
+      <div class="section-header static">
+        <div class="section-title">
+          <svg viewBox="0 0 24 24"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0016.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 002 8.5c0 2.29 1.51 4.04 3 5.5l7 7z"/></svg>
+          Pockets
+        </div>
+      </div>
+      <div style="padding:1.1rem 1.25rem">
+        <div class="m-summary-line">$${free.toFixed(2)} free — not yet assigned to a pocket</div>
+        ${pocketsHtml}
+      </div>
+    </section>
+
+    <section>
+      <div class="section-header static">
+        <div class="section-title">
+          <svg viewBox="0 0 24 24"><path d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+          Pockets History
+        </div>
+      </div>
+      <div id="m-pocket-history-wrap"></div>
+    </section>
+  `;
+
+  renderFundsDistribution('m-pk-funds-bar-wrap', 'm-pk-funds-legend');
+  renderMobilePocketHistory();
+}
+
+// Read-only history rows (no edit/delete/undo) — same pattern used by
+// renderMobileHistory()'s historyEntryStaticHTML below, filtered to
+// pocket-only entries so it mirrors the desktop Pockets History card.
+function renderMobilePocketHistory() {
+  const wrap = document.getElementById('m-pocket-history-wrap');
+  if (!wrap) return;
+  const filtered = historyLog.filter(h => h.type === 'pocket');
+  wrap.innerHTML = filtered.length
+    ? filtered.slice(0, 40).map(historyEntryStaticHTML).join('')
+    : `<div class="empty-state">No pocket changes yet.</div>`;
+}
+
+// ── Income & Expenses ─────────────────────────────────────
+let mIePage = 1;
+function mOpenIncome() { mIePage = 1; mShowPage('income'); renderMobileIncomeExpenses(); }
+function mIeGoTo(page) { mIePage = page; renderMobileIncomeExpenses(); window.scrollTo(0, 0); }
+function mIeGoToBox() {
+  const n = parseInt(document.getElementById('m-income-goto').value, 10);
+  if (Number.isFinite(n)) mIeGoTo(n);
+}
+function renderMobileIncomeExpenses() {
+  const wrap = document.getElementById('m-income-body');
+  if (!wrap) return;
+  const sorted = sortedOtherMoney();
+  if (!sorted.length) { wrap.dataset.shown = ''; wrap.innerHTML = `<div class="empty-state">No entries yet.</div>`; return; }
+  const pages = Math.max(1, Math.ceil(sorted.length / IE_PAGE_SIZE));
+  mIePage = Math.max(1, Math.min(mIePage, pages));
+  const cards = sorted.slice((mIePage - 1) * IE_PAGE_SIZE, mIePage * IE_PAGE_SIZE).map(e => {
+    const isExp = e.type==='expense', isTransfer = e.type==='transfer';
+    const cls = isTransfer?'badge-transfer': e.type==='gift'?'badge-gift': isExp?'badge-expense':'badge-income';
+    const lbl = isTransfer?'⇄ Transfer': e.type==='gift'?'Gift / birthday': isExp?'Expense':'Income';
+    const amt = isTransfer ? `<div class="m-card-value" style="color:var(--blue)">$${parseFloat(e.amount).toFixed(2)}</div>`
+      : `<div class="m-card-value ${isExp?'amount-neg':'amount-pos'}">${isExp?'-':'+'}$${parseFloat(e.amount).toFixed(2)}</div>`;
+    const methodLine = isTransfer
+      ? `${transferEndLabel(e.fromMethod, e.fromAcct)} → ${transferEndLabel(e.toMethod, e.toAcct)}`
+      : (e.method ? entryMethodLabel(e) : '—');
+    return `<div class="m-card">
+      <div class="m-card-row">
+        <div class="m-card-title">${e.desc}</div>
+        ${amt}
+      </div>
+      <div class="m-card-sub"><span class="badge ${cls}">${lbl}</span>&nbsp; ${fmt(e.date)} · ${methodLine}${e.type==='income'&&e.titheDeductible===false?' · no tithe':''}</div>
+    </div>`;
+  }).join('');
+  const html = `
+    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:4px 0 10px">
+      <span style="font-family:'JetBrains Mono',monospace;font-size:11px;color:var(--text-faint)">${historyCountLabel(sorted.length)}</span>
+      <span style="margin-left:auto;display:flex;align-items:center;gap:6px">
+        <input id="m-income-goto" type="number" min="1" max="${pages}" inputmode="numeric" placeholder="Page" style="width:72px;font-size:14px;padding:6px 8px" onkeydown="if(event.key==='Enter')mIeGoToBox()">
+        <button class="pill-btn" onclick="mIeGoToBox()">Go</button>
+      </span>
+    </div>
+    ${cards}
+    <div style="display:flex;align-items:center;justify-content:space-between;padding:14px 0">
+      <button class="pill-btn" ${mIePage <= 1 ? 'disabled' : ''} onclick="mIeGoTo(${mIePage - 1})">← Prev</button>
+      <span style="font-family:'JetBrains Mono',monospace;font-size:11px;color:var(--text-faint)">Page ${mIePage} of ${pages}</span>
+      <button class="pill-btn" ${mIePage >= pages ? 'disabled' : ''} onclick="mIeGoTo(${mIePage + 1})">Next →</button>
+    </div>`;
+  if (wrap.dataset.shown === html) return;       // nothing changed: leave the page (and anything being typed) alone
+  wrap.dataset.shown = html;
+  wrap.innerHTML = html;
+}
+
+// ── My Wishlist ───────────────────────────────────────────
+function renderMobileWishlist() {
+  const wrap = document.getElementById('m-wishlist-body');
+  if (!wrap) return;
+  const sorted = [...wishlist].sort((a,b) => (b.date||'').localeCompare(a.date||'') || b.id.localeCompare(a.id));
+  if (!sorted.length) { wrap.innerHTML = `<div class="empty-state">No items yet.</div>`; return; }
+  wrap.innerHTML = sorted.map(w => {
+    const cls = w.category==='other' ? 'badge-wother' : 'badge-witem';
+    const lbl = w.category==='other' ? 'Other' : 'Item';
+    return `<div class="m-card">
+      <div class="m-card-row">
+        <div class="m-card-title">${w.title}</div>
+        <div class="m-card-value">$${parseFloat(w.price).toFixed(2)}</div>
+      </div>
+      <div class="m-card-sub">
+        <span class="badge ${cls}">${lbl}</span>${w.desc ? ` &nbsp;${w.desc}` : ''}
+        ${w.link ? `<br /><a class="wl-link" href="${w.link}" target="_blank" rel="noopener noreferrer">Visit ↗</a>` : ''}
+      </div>
+    </div>`;
+  }).join('');
+}
+
+// ── All History ───────────────────────────────────────────
+function historyEntryStaticHTML(h) {
+  const dc = {add:'dot-add',paid:'dot-paid',delete:'dot-delete',other:'dot-other',client:'dot-client',pocket:'dot-pocket',recurring:'dot-recurring'}[h.type]||'dot-add';
+  const d = new Date(h.ts);
+  return `<div class="history-entry">
+    <div class="history-dot ${dc}"></div>
+    <div class="history-action">${h.message}</div>
+    <div class="history-time">${d.toLocaleDateString('en-US',{month:'short',day:'numeric'})}<br>${d.toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'})}</div>
+  </div>`;
+}
+let mHistoryPage = 1, mHistoryPages = 1, mHistoryTotal = 0, mHistoryEntries = [];
+let mHistoryLoaded = false, mHistoryError = false, mHistoryVersion = -1, mHistoryReq = 0;
+function mOpenHistory() {
+  mShowPage('history');
+  const wrap = document.getElementById('m-history-body');
+  if (wrap && !mHistoryLoaded) wrap.innerHTML = `<div class="empty-state">Loading history…</div>`;
+  mLoadHistoryPage(1);
+}
+async function mLoadHistoryPage(page) {
+  const req = ++mHistoryReq;
+  mHistoryVersion = historyVersion;
+  try {
+    const res = await fetchHistoryPage(page);
+    if (req !== mHistoryReq) return;
+    mHistoryPage = res.page; mHistoryPages = res.pages; mHistoryTotal = res.total; mHistoryEntries = res.entries;
+    mHistoryLoaded = true; mHistoryError = false;
+  } catch (e) {
+    if (req !== mHistoryReq) return;
+    console.error('Could not load history page:', e);
+    mHistoryError = true;
+  }
+  renderMobileHistory();
+}
+function mHistoryGoTo() {
+  const n = parseInt(document.getElementById('m-history-goto').value, 10);
+  if (Number.isFinite(n)) mLoadHistoryPage(n);
+}
+function renderMobileHistory() {
+  const wrap = document.getElementById('m-history-body');
+  if (!wrap) return;
+  const screen = document.getElementById('m-screen-history');
+  // A line was added or deleted while this page is open: load the same page again.
+  if (screen && screen.classList.contains('active') && mHistoryLoaded && mHistoryVersion !== historyVersion) mLoadHistoryPage(mHistoryPage);
+  let html;
+  if (mHistoryError) {
+    html = `<div class="empty-state" style="cursor:pointer" onclick="mLoadHistoryPage(mHistoryPage)">Could not load history. Tap to try again.</div>`;
+  } else if (!mHistoryLoaded) {
+    return;
+  } else {
+    html = `
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:4px 0 10px">
+        <span style="font-family:'JetBrains Mono',monospace;font-size:11px;color:var(--text-faint)">${historyCountLabel(mHistoryTotal)}</span>
+        <span style="margin-left:auto;display:flex;align-items:center;gap:6px">
+          <input id="m-history-goto" type="number" min="1" max="${mHistoryPages}" inputmode="numeric" placeholder="Page" style="width:72px;font-size:14px;padding:6px 8px" onkeydown="if(event.key==='Enter')mHistoryGoTo()">
+          <button class="pill-btn" onclick="mHistoryGoTo()">Go</button>
+        </span>
+      </div>
+      ${mHistoryEntries.length ? `<div class="m-card" style="padding:0">${mHistoryEntries.map(historyEntryStaticHTML).join('')}</div>` : `<div class="empty-state">No history yet.</div>`}
+      <div style="display:flex;align-items:center;justify-content:space-between;padding:14px 0">
+        <button class="pill-btn" ${mHistoryPage <= 1 ? 'disabled' : ''} onclick="mLoadHistoryPage(${mHistoryPage - 1})">← Prev</button>
+        <span style="font-family:'JetBrains Mono',monospace;font-size:11px;color:var(--text-faint)">Page ${mHistoryPage} of ${mHistoryPages}</span>
+        <button class="pill-btn" ${mHistoryPage >= mHistoryPages ? 'disabled' : ''} onclick="mLoadHistoryPage(${mHistoryPage + 1})">Next →</button>
+      </div>`;
+  }
+  if (wrap.dataset.shown === html) return;       // nothing changed: leave the page (and anything being typed) alone
+  wrap.dataset.shown = html;
+  wrap.innerHTML = html;
+}
 </script>
 </body>
 </html>
