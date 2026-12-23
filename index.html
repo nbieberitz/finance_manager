@@ -978,6 +978,13 @@ html.is-mobile #m-home-trends .combo-legend { gap: 28px; font-size: 20px; }
 html.is-mobile #m-home-trends .combo-legend span { gap: 10px; }
 html.is-mobile #m-home-trends .combo-dot { width: 16px; height: 16px; }
 html.is-mobile #m-home-trends .combo-line-swatch { width: 28px; border-top-width: 4px; }
+/* Home Jobs tiles on mobile at the same 2x size as Trends, one per row so the names fit */
+html.is-mobile #m-home-jobs .jobs-grid { grid-template-columns: 1fr; gap: 16px; }
+html.is-mobile #m-home-jobs .job-btn { aspect-ratio: auto; gap: 16px; padding: 32px 16px; }
+html.is-mobile #m-home-jobs .job-btn-icon { width: 104px; height: 104px; font-size: 50px; }
+html.is-mobile #m-home-jobs .job-btn-icon svg { width: 60px; height: 60px; }
+html.is-mobile #m-home-jobs .job-btn-label { font-size: 28px; }
+html.is-mobile #m-home-jobs .job-btn-sub { font-size: 20px; }
 #m-passcode { display: none; position: fixed; inset: 0; z-index: 100000; align-items: center; justify-content: center; background: var(--bg); padding: 1.5rem; }
 html.is-mobile:not(.fm-unlocked) #m-passcode { display: flex; }
 .m-pass-card { width: 100%; max-width: 320px; display: flex; flex-direction: column; align-items: center; gap: 14px; text-align: center; }
