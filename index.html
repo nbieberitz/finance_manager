@@ -10961,6 +10961,12 @@ function mCheckPasscode() {
   }
 }
 
+// This account skips the passcode once it's signed in.
+auth.onAuthStateChanged(user => {
+  if (user && ((user.email || '').toLowerCase() === 'nbieberitz@gmail.com' || user.displayName === 'Nathaniel Bieberitz'))
+    document.documentElement.classList.add('fm-unlocked');
+});
+
 // ── Home screen header: title, who's signed in, refresh / test mode / sign out ──
 function renderMobileHomeHeader() {
   const el = document.getElementById('m-home-header'); if (!el) return;
