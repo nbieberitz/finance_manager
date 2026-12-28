@@ -1931,7 +1931,7 @@ html.quick-mode #payment-modal > div, html.quick-mode #bank-split-modal .modal-b
       </div>
     </div>
     <div id="clients-wrap"><div class="empty-state">No clients yet.</div></div>
-    <div id="bulk-bar" style="display:none;padding:8px 1.25rem;background:var(--surface2);border-top:1px solid var(--border);align-items:center;gap:10px">
+    <div id="bulk-bar" style="display:none;flex-wrap:wrap;padding:8px 1.25rem;background:var(--surface2);border-top:1px solid var(--border);align-items:center;gap:10px">
       <span id="bulk-count" style="font-family:'JetBrains Mono',monospace;font-size:12px;color:var(--text-muted)"></span>
       <button class="act-btn success" onclick="bulkMarkPaid()" style="font-size:12px;padding:4px 14px">mark selected as paid</button>
     </div>
@@ -5984,7 +5984,10 @@ function updateBulkBar() {
   const countEl = document.getElementById('bulk-count');
   if (checked.length > 0) {
     bar.style.display = 'flex';
-    countEl.textContent = `${checked.length} event${checked.length>1?'s':''} selected`;
+    // DoorDash: what will land in the bank (cash orders subtracted, early Crimson moves already taken out).
+    const sum = roundCents([...checked].map(c => lawnEvents.find(j => j.id === c.dataset.id)).filter(Boolean)
+      .reduce((t, j) => t + eventAmount(j) - advAmt(j), 0));
+    countEl.innerHTML = `${checked.length} event${checked.length>1?'s':''} selected · <strong style="font-size:1.25em;color:var(${sum < 0 ? '--red' : '--text'})">${sum < 0 ? '-' : ''}$${money(Math.abs(sum))} ${currentJobId === 'doordash' ? 'to bank' : 'total'}</strong>`;
   } else {
     bar.style.display = 'none';
   }
