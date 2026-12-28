@@ -993,6 +993,13 @@ html.is-mobile.m-job-open #pc-app th:nth-child(4), html.is-mobile.m-job-open #pc
 html.is-mobile.m-job-open #pc-app table { display: block; overflow-x: auto; }
 html.is-mobile.m-job-open #pc-app :is(th, td, input, select) { font-size: 16px; }
 html.is-mobile.m-job-open #pc-app :is(.pill-btn, .act-btn) { font-size: 15px; padding: 8px 14px; }
+.mpg-box { padding: 1rem 1.25rem 1.25rem; text-align: center; }
+.mpg-range { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; }
+.mpg-range label { display: flex; align-items: center; gap: 8px; margin: 0; }
+.mpg-range input { width: auto; }
+.mpg-value { font-size: 2.8rem; font-weight: 700; color: var(--teal); margin-top: 12px; }
+.mpg-note { font-size: 12px; opacity: .7; }
+html.is-mobile #pc-app .mpg-note { font-size: 15px; }
 #m-passcode { display: none; position: fixed; inset: 0; z-index: 100000; align-items: center; justify-content: center; background: var(--bg); padding: 1.5rem; }
 html.is-mobile:not(.fm-unlocked) #m-passcode { display: flex; }
 .m-pass-card { width: 100%; max-width: 320px; display: flex; flex-direction: column; align-items: center; gap: 14px; text-align: center; }
@@ -2095,6 +2102,19 @@ html.quick-mode #payment-modal > div, html.quick-mode #bank-split-modal .modal-b
     <button class="pill-btn" onclick="closeCarJob()">← All jobs</button>
     <div class="job-view-title">Car</div>
   </div>
+
+  <!-- Average MPG over a chosen date range -->
+  <section>
+    <div class="section-header static"><div class="section-title">Miles per Gallon</div></div>
+    <div class="mpg-box">
+      <div class="mpg-range">
+        <label>From <input type="date" id="mpg-from" onchange="renderMpg()" /></label>
+        <label>To <input type="date" id="mpg-to" onchange="renderMpg()" /></label>
+      </div>
+      <div class="mpg-value" id="mpg-value">—</div>
+      <div class="mpg-note" id="mpg-note"></div>
+    </div>
+  </section>
 
   <!-- Category summary (totals for the chart range below) -->
   <section>
@@ -8268,9 +8288,9 @@ function dailyMileageDeltas() {
 // Average MPG (needs 2+ fill-ups with a matching odometer reading on both
 // dates to get a mileage delta) and the most recent $/gallon. Returns null
 // rather than guessing when there isn't enough logged data.
-function carFuelStats() {
+function carFuelStats(from, to) {   // optional ISO dates limit which fill-ups count
   const fills = otherMoney
-    .filter(e => e.job === 'car' && e.category === 'gas' && e.gallons)
+    .filter(e => e.job === 'car' && e.category === 'gas' && e.gallons && (!from || e.date >= from) && (!to || e.date <= to))
     .slice()
     .sort((a, b) => a.date.localeCompare(b.date));
   if (!fills.length) return null;
@@ -8295,7 +8315,7 @@ function carFuelStats() {
     prev = f; pool = 0; poolOk = true;
   }
   const mpg = totalGallons > 0 ? totalMiles / totalGallons : null;
-  return { pricePerGallon, mpg };
+  return { pricePerGallon, mpg, miles: totalMiles, gallons: totalGallons };
 }
 
 // Average of past fill-ups, for flagging an unusually large one before it's
@@ -8477,6 +8497,16 @@ function renderOdoStaleness() {
   el.style.color = days >= 3 ? 'var(--amber)' : '';
 }
 
+// Average MPG for the chosen dates (a blank date means no limit on that side).
+function renderMpg() {
+  const f = carFuelStats(document.getElementById('mpg-from').value, document.getElementById('mpg-to').value);
+  const ok = f && f.mpg;
+  document.getElementById('mpg-value').textContent = ok ? `${f.mpg.toFixed(1)} MPG` : '—';
+  document.getElementById('mpg-note').textContent = ok
+    ? `${Math.round(f.miles).toLocaleString()} miles on ${f.gallons.toFixed(1)} gallons`
+    : 'Needs two full fill-ups in these dates, each with an odometer log that day.';
+}
+
 function renderCarView() {
   if (!carChartState) return;
   document.getElementById('car-chart-start').value = isoToDisplay(carChartState.start);
@@ -8497,6 +8527,7 @@ function renderCarView() {
   renderCarExpenseList();
   renderMaintenanceDue();
   renderMilesByJob();
+  renderMpg();
   renderOdoStaleness();
 }
 
