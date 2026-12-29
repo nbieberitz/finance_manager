@@ -2905,6 +2905,137 @@ const firebaseConfig = {
 };
 firebase.initializeApp(firebaseConfig);
 const auth = firebase.auth();
+
+// ── Approvals: edits are saved as requests; the control app applies them ──
+const Approvals = (() => {
+  const fs = firebase.firestore, me = () => auth.currentUser?.uid;
+  const FIELDS = ['balances','lastBankCompare','jobEarnPercent','carMaintenanceIntervals','netCashGoal','bankSpots','dashSession'];
+  let dev = localStorage.getItem('fm-device'); if (!dev) localStorage.setItem('fm-device', dev = crypto.randomUUID());
+  const inc = fs.FieldValue.increment;
+  fs.FieldValue.increment = n => Object.assign(inc(n), { __n: n });
+  const plain = v => v && v.constructor === Object;
+  const enc = v => v instanceof fs.FieldValue ? (v.__n !== undefined ? { __inc: v.__n } : { __del: 1 }) : Array.isArray(v) ? v.map(enc) : plain(v) ? Object.fromEntries(Object.entries(v).filter(e => e[1] !== undefined).map(([k, x]) => [k, enc(x)])) : v;
+  const put = (o, [k, ...rest], v) => { if (rest.length) return put(o[k] = { ...o[k] }, rest, v); if (v?.__del) delete o[k]; else o[k] = v?.__inc !== undefined ? (o[k] || 0) + v.__inc : v; };
+  const merge = (o, d) => { for (const [k, v] of Object.entries(d)) if (plain(v) && !v.__del && v.__inc === undefined) merge(o[k] = { ...o[k] }, v); else put(o, [k], v); return o; };
+  const apply = (cur, op) => {
+    if (op.t === 'delete') return undefined;
+    if (op.t === 'set') return merge(op.m ? { ...cur } : {}, op.d);
+    const out = { ...cur }; for (const [k, v] of Object.entries(op.d)) put(out, k.split('.'), v); return out;
+  };
+
+  // saved: waiting for approval, from any of your devices. outbox and queue: not on the server yet.
+  let saved = [], outbox = [], queue = [], owner, loaded, unwatch, timer, painting, busy = false, held = 0;
+  const listeners = new Set();
+  const get0 = fs.DocumentReference.prototype.get, watch0 = fs.Query.prototype.onSnapshot;
+  const pending = () => [...saved, ...outbox.filter(r => !saved.some(s => s.id === r.id))].flatMap(r => r.ops).concat(queue);
+  const view = (ref, snap) => {
+    const p = ref.path; if (!p || !me() || !p.startsWith('users/' + me())) return snap;
+    const isDoc = p.split('/').length % 2 === 0;
+    const ops = pending().filter(o => (isDoc ? o.p : o.p.slice(0, o.p.lastIndexOf('/'))) === p);
+    if (!ops.length) return snap;
+    const wrap = (r, d) => ({ id: r.id, ref: r, exists: d !== undefined, data: () => structuredClone(d), get: f => structuredClone(d?.[f]), metadata: snap.metadata });
+    if (isDoc) return wrap(ref, ops.reduce(apply, snap.data()));
+    const map = new Map(snap.docs.map(d => [d.id, d.data()]));
+    for (const o of ops) { const id = o.p.split('/').pop(), d = apply(map.get(id), o); d === undefined ? map.delete(id) : map.set(id, d); }
+    const docs = [...map].map(([id, d]) => wrap(ref.doc(id), d));
+    return { docs, size: docs.length, empty: !docs.length, forEach: f => docs.forEach(f), docChanges: () => [], metadata: snap.metadata };
+  };
+  // Re-run the app's own listeners, so approvals, denials and other devices' edits show without a reload.
+  const repaint = () => { clearTimeout(painting); painting = setTimeout(() => listeners.forEach(l => { if (l.last && l.ref.path?.startsWith('users/' + me())) l.next(view(l.ref, l.last)); }), 50); };
+  const load = () => {
+    if (owner !== me()) {
+      unwatch?.(); owner = me(); saved = [];
+      loaded = new Promise(done => {
+        unwatch = watch0.call(db.collection('changes').where('uid', '==', owner), s => {
+          saved = s.docs.map(d => ({ ...d.data(), id: d.id })).sort((a, b) => a.made - b.made).map(r => ({ id: r.id, ops: JSON.parse(r.ops) }));
+          done(); repaint();
+        }, e => { console.error(e); done(); });
+      });
+    }
+    return loaded;
+  };
+
+  function pack() {   // queued edits become one request, or several if too big for one document
+    const parts = [];
+    let size = 0;
+    for (const o of queue) {
+      const n = new Blob([JSON.stringify(o)]).size;
+      if (!parts.length || size + n > 400000) { parts.push([]); size = 0; }
+      parts.at(-1).push(o); size += n;
+    }
+    const refs = parts.map(() => db.collection('changes').doc());
+    parts.forEach((ops, i) => outbox.push({ id: refs[i].id, ref: refs[i], ops, group: parts.length > 1 ? refs[0].id : null, made: Date.now() + i }));
+    queue = [];
+  }
+  async function submit(r) {
+    const uid = me(), rate = db.doc('rate/' + uid), now = fs.FieldValue.serverTimestamp();
+    const cur = (await get0.call(rate, { source: 'server' })).data();
+    if (!r.group && r.ops.length <= 40) for (const o of r.ops) {   // "before" values, for the control app
+      const earlier = saved.filter(s => s.id !== r.id).flatMap(s => s.ops).filter(x => x.p === o.p);
+      o.b = earlier.reduce(apply, (await get0.call(db.doc(o.p))).data()) ?? null;
+    }
+    const send = (start, count) => {
+      const batch = db.batch();
+      batch.set(rate, { start, count, lastId: r.id, at: now });
+      batch.set(r.ref, { uid, name: auth.currentUser.displayName || auth.currentUser.email, device: dev, made: r.made, group: r.group, ops: JSON.stringify(r.ops) });
+      return batch.commit();
+    };
+    if (!cur) return send(now, 1);
+    const old = Date.now() - cur.start.toMillis() > 7230000;
+    try { await send(old ? now : cur.start, old ? 1 : cur.count + 1); }
+    catch (e) { if (e.code !== 'permission-denied') throw e; await send(old ? cur.start : now, old ? cur.count + 1 : 1); }   // in case this device's clock is off
+  }
+  const schedule = (ms = 600) => { clearTimeout(timer); timer = setTimeout(drain, ms); };   // one button press = one edit
+  async function drain() {
+    if (busy || held || !me()) return;
+    busy = true;
+    try {
+      pack();
+      while (outbox.length) { await submit(outbox[0]); outbox.shift(); }
+    } catch (e) {
+      console.error(e);
+      if (e.code === 'permission-denied') { outbox = []; repaint(); alert('That edit was NOT saved. You may have hit the limit of 100 edits in 2 hours.'); }
+    }
+    busy = false;
+    if (queue.length || outbox.length) schedule(outbox.length ? 5000 : 600);   // offline or weak signal: try again
+  }
+  async function hold(work) {   // keeps a bulk job (restore) together
+    await drain(); held++;
+    try { return await work(); }
+    finally { held--; await drain(); }
+  }
+
+  // The pre-restore safety copy is left out, so it saves straight away.
+  const mine = (ref, d) => { const p = ref.path.split('/'); return p[0] === 'users' && p[1] === me() && p[2] !== 'restoreArchive' && (p.length > 2 || (!!d && Object.keys(d).every(k => FIELDS.includes(k.split('.')[0])))); };
+  for (const C of [fs.DocumentReference, fs.WriteBatch]) for (const t of ['set', 'update', 'delete']) {
+    const real = C.prototype[t], inBatch = C === fs.WriteBatch;
+    C.prototype[t] = function (...a) {
+      const ref = inBatch ? a[0] : this, [d, opt] = inBatch ? a.slice(1) : a;
+      if (!me() || !mine(ref, t === 'delete' ? null : d)) return real.apply(this, a);
+      queue.push({ t, p: ref.path, d: enc(d), m: !!opt?.merge });
+      schedule();
+      return inBatch ? this : Promise.resolve();
+    };
+  }
+  for (const C of [fs.DocumentReference, fs.Query]) {
+    const get = C.prototype.get, on = C.prototype.onSnapshot;
+    C.prototype.get = async function (...a) { const snap = await get.apply(this, a); if (me()) await load(); return view(this, snap); };
+    C.prototype.onSnapshot = function (next, err) {
+      const l = { ref: this, next };
+      listeners.add(l);
+      const stop = on.call(this, async snap => { if (me()) await load(); l.last = snap; next(view(this, snap)); }, err);
+      return () => { listeners.delete(l); stop(); };
+    };
+  }
+  fs.Firestore.prototype.runTransaction = function (fn) {
+    return fn({ get: r => r.get(), set(r, d, o) { r.set(d, o); return this; }, update(r, d) { r.update(d); return this; }, delete(r) { r.delete(); return this; } });
+  };
+  addEventListener('online', () => drain());
+  addEventListener('beforeunload', e => { if (queue.length || outbox.length) { e.preventDefault(); e.returnValue = ''; } });
+  auth.onAuthStateChanged(u => { if (!u) { unwatch?.(); owner = undefined; saved = []; outbox = []; queue = []; } });
+  return { hold };
+})();
+
 const db   = firebase.firestore();
 
 // Resolves a pending signInWithRedirect(). mobileSignIn() below uses popup as
@@ -3633,7 +3764,7 @@ function addRecurringRule(data) {
 
 function generateLawnEventFromRule(rule, date) {
   const amount = rule.amount !== undefined ? rule.amount : getRate(rule.client);
-  const newJob = { id: 'l' + Date.now() + Math.floor(Math.random() * 1000), client: rule.client, date, status: 'unpaid', amount, job: rule.job || 'lawn_mowing', recurringId: rule.id };
+  const newJob = { id: 'l-' + rule.id + '-' + date, client: rule.client, date, status: 'unpaid', amount, job: rule.job || 'lawn_mowing', recurringId: rule.id };
   lawnEvents.push(newJob);
   pendingEventWrites.add(newJob.id);
   logHistory('add', `Auto-added recurring event — ${rule.client} on ${fmt(date)} ($${money(amount)})`, { job: rule.job || 'lawn_mowing' });
@@ -3641,7 +3772,7 @@ function generateLawnEventFromRule(rule, date) {
 
 function generateItCheckFromRule(rule, dateStart) {
   const dateEnd = addDaysISO(dateStart, rule.intervalDays - 1);
-  const newCheck = { id: 'it' + Date.now() + Math.floor(Math.random() * 1000), job: 'ca_it', dateStart, dateEnd, amount: rule.amount, status: 'uncashed', titheDeductible: !!rule.titheDeductible, recurringId: rule.id };
+  const newCheck = { id: 'it-' + rule.id + '-' + dateStart, job: 'ca_it', dateStart, dateEnd, amount: rule.amount, status: 'uncashed', titheDeductible: !!rule.titheDeductible, recurringId: rule.id };
   lawnEvents.push(newCheck);
   pendingEventWrites.add(newCheck.id);
   logHistory('add', `Auto-added recurring paycheck — ${itCheckLabel(newCheck)} ($${rule.amount.toFixed(2)})`, { job: 'ca_it' });
@@ -3649,7 +3780,7 @@ function generateItCheckFromRule(rule, dateStart) {
 
 function generateOtherFromRule(rule, date) {
   const pocketAllocations = (rule.type === 'income' && !rule.job) ? applyPocketRules(GENERAL_INCOME_JOB_ID, parseFloat(rule.amount)) : [];
-  const newEntry = { id: 'o' + Date.now() + Math.floor(Math.random() * 1000), desc: rule.desc, date, type: rule.type, amount: rule.amount, method: rule.method, ...(rule.method === 'bank' && rule.acct ? { bankSplits: [{ acct: rule.acct, amount: roundCents(parseFloat(rule.amount)) }] } : {}), recurringId: rule.id, ...(rule.job ? { job: rule.job } : {}), ...(rule.category ? { category: rule.category } : {}), ...(rule.type === 'income' ? { titheDeductible: !!rule.titheDeductible } : {}), ...(pocketAllocations.length ? { pocketAllocations } : {}) };
+  const newEntry = { id: 'o-' + rule.id + '-' + date, desc: rule.desc, date, type: rule.type, amount: rule.amount, method: rule.method, ...(rule.method === 'bank' && rule.acct ? { bankSplits: [{ acct: rule.acct, amount: roundCents(parseFloat(rule.amount)) }] } : {}), recurringId: rule.id, ...(rule.job ? { job: rule.job } : {}), ...(rule.category ? { category: rule.category } : {}), ...(rule.type === 'income' ? { titheDeductible: !!rule.titheDeductible } : {}), ...(pocketAllocations.length ? { pocketAllocations } : {}) };
   otherMoney.push(newEntry);
   pendingOtherWrites.add(newEntry.id);
   logHistory('other', `Auto-added recurring ${rule.type} — "${rule.desc}" $${parseFloat(rule.amount).toFixed(2)} on ${fmt(date)}`, { job: rule.job ?? null });
@@ -9604,7 +9735,7 @@ async function buildBackupPayload() {
     version: 1,
     createdAt: new Date().toISOString(),
     uid: currentUser ? currentUser.uid : null,
-    data: { balances, clients, lawnEvents, otherMoney, wishlist, pockets, pocketRules, recurringRules, jobEarnPercent, historyLog: fullHistory }
+    data: { balances, clients, lawnEvents, otherMoney, wishlist, pockets, pocketRules, recurringRules, jobEarnPercent, historyLog: fullHistory, odometerLog, netCashGoal, carMaintenanceIntervals, lastBankCompare, bankSpots }
   };
 }
 async function encryptBackupPayload(payloadObj, key, salt) {
@@ -10571,7 +10702,7 @@ async function wipeAndWriteCollection(colName, items) {
 }
 async function restoreFullState(data) {
   // trackWrite keeps the unload guard armed for the whole (multi-step) restore.
-  return trackWrite(() => restoreFullStateInner(data));
+  return trackWrite(() => Approvals.hold(() => restoreFullStateInner(data)));
 }
 async function restoreFullStateInner(data) {
   await wipeAndWriteCollection('clients', data.clients || []);
@@ -10584,7 +10715,10 @@ async function restoreFullStateInner(data) {
   await wipeAndWriteCollection('history', data.historyLog || []);
   // merge: true — a backup captures financial data, not which job types
   // are currently unlocked on this account or its admin status.
-  await userDoc().set({ balances: data.balances || { bank: 0, cash: 0 }, jobEarnPercent: data.jobEarnPercent || {} }, { merge: true });
+  // Older backups lack these, so what's there now is left alone.
+  if (data.odometerLog) await wipeAndWriteCollection('odometer', data.odometerLog);
+  const extra = Object.fromEntries(['netCashGoal', 'carMaintenanceIntervals', 'lastBankCompare', 'bankSpots'].filter(k => data[k] !== undefined).map(k => [k, data[k]]));
+  await userDoc().set({ ...extra, balances: data.balances || { bank: 0, cash: 0 }, jobEarnPercent: data.jobEarnPercent || {} }, { merge: true });
 }
 async function archiveCurrentStateBeforeRestore() {
   try {
@@ -10614,7 +10748,7 @@ async function confirmRestore() {
     await archiveCurrentStateBeforeRestore();
     await restoreFullState(pendingRestorePayload.data);
     closeRestoreModal();
-    toast('Restore complete — reloading your data ✓');
+    toast('Restore sent for approval ✓');
     loadFromFirestore();
   } catch (e) {
     console.error('Restore failed:', e);
