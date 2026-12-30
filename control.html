@@ -1,5 +1,5 @@
 <!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Control</title>
-<style>body{font:18px system-ui;background:#0d0f0d;color:#eee;margin:0;padding:14px}button{font:inherit;padding:10px 16px;margin:4px 4px 0 0;border:0;border-radius:8px}button:disabled{opacity:.5}.y{background:#2e9e5b;color:#fff}.n{background:#a33;color:#fff}.c{background:#1b1f1b;border-radius:10px;padding:12px;margin:8px 0;overflow-wrap:anywhere}small{color:#999}</style>
+<style>body{font:18px system-ui;background:#0d0f0d;color:#eee;margin:0;padding:14px}button{font:inherit;padding:10px 16px;margin:4px 4px 0 0;border:0;border-radius:8px}button:disabled{opacity:.5}.y{background:#2e9e5b;color:#fff}.n{background:#a33;color:#fff}.c{background:#1b1f1b;border-radius:10px;padding:12px;margin:8px 0;overflow-wrap:anywhere}small{color:#999}.warn{color:#f99}</style>
 <h2>Pending changes</h2><button class="y" id="bell" hidden>Turn on notifications</button><div id="list">Loading…</div>
 <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-auth-compat.js"></script>
@@ -19,7 +19,7 @@ firebase.initializeApp({
 });
 const auth = firebase.auth(), db = firebase.firestore(), el = document.getElementById('list'), bell = document.getElementById('bell');
 const review = firebase.functions().httpsCallable('review', { timeout: 300000 });
-let all = [], busy = false;
+let all = [], busy = false, ready = false, people = {};
 const esc = v => String(v).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const stable = v => JSON.stringify(v, (k, x) => x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort()) : x);
 const show = v => esc(v === undefined ? '—' : stable(v));
@@ -39,14 +39,38 @@ const summary = list => {
   for (const o of list) { const k = (o.t === 'delete' ? 'Delete ' : 'Save ') + (o.p.split('/')[2] || 'settings'); n[k] = (n[k] || 0) + 1; }
   return '<p><b>Bulk change (a restore or a cleanup)</b>' + Object.entries(n).map(([k, v]) => `<br>${esc(k)}: ${v}`).join('') + '</p>';
 };
+// The only account-level fields the app ever asks to change. Keep in step with FIELDS in index.html.
+const FIELDS = ['balances', 'lastBankCompare', 'jobEarnPercent', 'carMaintenanceIntervals', 'netCashGoal', 'bankSpots', 'dashSession'];
+const adminAsk = c => c.list.length === 1 && c.list[0].t === 'update' && c.list[0].p === 'users/' + c.uid && stable(c.list[0].d) === '{"isAdmin":true}';
+// True for anything the app never sends: someone else's data, or a protected field such as isAdmin.
+const odd = c => c.list.some(o => {
+  const p = String(o.p).split('/');
+  return p[0] !== 'users' || p[1] !== c.uid || (p.length === 2 && (o.t === 'delete' || Object.keys(o.d || {}).some(k => !FIELDS.includes(k.split('.')[0]))));
+});
+const normal = c => !adminAsk(c) && !odd(c);
+const who = id => esc(people[id]?.email || id);
+function card(c) {
+  const off = busy ? ' disabled' : '', key = esc(c.key);
+  let body, yes = `<button class="y" data-ok="${key}"${off}>Approve</button>`;
+  if (adminAsk(c)) {
+    body = `<p><b>Wants admin rights</b><br>${who(c.uid)}</p>`;
+    yes = `<button class="y" data-grant="${key}"${off}>Approve</button>`;
+  } else if (odd(c)) {
+    body = '<p class="warn"><b>The app never sends this. Deny it.</b></p><small>' + c.list.slice(0, 10).map(o => esc(`${o.t} ${o.p} ${stable(o.d)}`)).join('<br>') + '</small><br>';
+    yes = '';
+  } else body = c.list.length > 40 ? summary(c.list) : c.list.map(describe).join('') || '<p>Balance update</p>';
+  return `<div class="c"><small>${new Date(c.made).toLocaleString()} · device ${esc(String(c.device).slice(0, 6))}</small>${body}${yes}<button class="n" data-no="${key}"${off}>Deny</button></div>`;
+}
 function draw() {
-  if (!all.length) return el.textContent = 'Nothing waiting.';
-  const off = busy ? ' disabled' : '', users = [...new Set(all.map(c => c.uid))];
-  el.innerHTML = `<button class="y" data-all=""${off}>Approve all (${all.length})</button>` + users.map(u => {
+  if (!ready) return;
+  const off = busy ? ' disabled' : '', users = [...new Set(all.map(c => c.uid))], ok = all.filter(normal);
+  const waiting = !all.length ? '<p>Nothing waiting.</p>' : (ok.length ? `<button class="y" data-all=""${off}>Approve all (${ok.length})</button>` : '') + users.map(u => {
     const mine = all.filter(c => c.uid === u);
-    return `<h3>${esc(mine[0].name)}</h3><button class="y" data-all="${esc(u)}"${off}>Approve all for them</button>` + mine.map(c =>
-      `<div class="c"><small>${new Date(c.made).toLocaleString()} · device ${esc(String(c.device).slice(0, 6))}</small>${c.list.length > 40 ? summary(c.list) : c.list.map(describe).join('') || '<p>Balance update</p>'}<button class="y" data-ok="${esc(c.key)}"${off}>Approve</button><button class="n" data-no="${esc(c.key)}"${off}>Deny</button></div>`).join('');
+    return `<h3>${esc(mine[0].name)}</h3>` + (mine.some(normal) ? `<button class="y" data-all="${esc(u)}"${off}>Approve all for them</button>` : '') + mine.map(card).join('');
   }).join('');
+  const admins = Object.entries(people).filter(([id, p]) => p.isAdmin === true && id !== auth.currentUser?.uid);
+  el.innerHTML = waiting + (admins.length ? '<h3>Admins</h3>' + admins.map(([id, p]) =>
+    `<div class="c">${esc(p.displayName || 'No name')}<br><small>${who(id)}</small><br><button class="n" data-revoke="${esc(id)}"${off}>Remove admin</button></div>`).join('') : '');
 }
 // Denying a change also denies later ones built on the same records.
 function dependents(c) {
@@ -58,15 +82,30 @@ function dependents(c) {
 el.onclick = async e => {
   const t = e.target.dataset;
   if (e.target.id === 'in') return auth.signInWithPopup(new firebase.auth.GoogleAuthProvider());
-  let cards, approve = true;
-  if (t.all !== undefined) cards = all.filter(c => !t.all || c.uid === t.all);
-  else if (t.ok) cards = all.filter(c => c.key === t.ok);
-  else if (t.no) {
-    cards = dependents(all.find(c => c.key === t.no)); approve = false;
-    if (cards.length > 1 && !confirm(`This also denies ${cards.length - 1} later change(s) built on it.`)) return;
-  } else return;
+  let work;
+  if (t.grant) {
+    const c = all.find(c => c.key === t.grant && adminAsk(c));
+    if (!c || !confirm(`Give ${people[c.uid]?.email || c.name} admin rights?`)) return;
+    // Grant it from here, then clear the request without having the server apply it.
+    work = async () => { await db.doc('users/' + c.uid).update({ isAdmin: true }); await review({ ids: c.ids, approve: false }); };
+  } else if (t.revoke) {
+    if (!confirm(`Remove admin from ${people[t.revoke]?.email || t.revoke}?`)) return;
+    work = () => db.doc('users/' + t.revoke).update({ isAdmin: false });
+  } else {
+    let cards, approve = true;
+    if (t.all !== undefined) cards = all.filter(c => normal(c) && (!t.all || c.uid === t.all));
+    else if (t.ok) cards = all.filter(c => c.key === t.ok && normal(c));
+    else if (t.no) {
+      const c = all.find(c => c.key === t.no);
+      if (!c) return;
+      cards = dependents(c); approve = false;
+      if (cards.length > 1 && !confirm(`This also denies ${cards.length - 1} later change(s) built on it.`)) return;
+    } else return;
+    if (!cards.length) return;
+    work = () => review({ ids: cards.flatMap(c => c.ids), approve });
+  }
   busy = true; draw();
-  try { await review({ ids: cards.flatMap(c => c.ids), approve }); }
+  try { await work(); }
   catch (err) { alert(err.message); }
   busy = false; draw();
 };
@@ -86,15 +125,16 @@ bell.onclick = async () => {
 auth.onAuthStateChanged(u => {
   if (!u) return el.innerHTML = '<button class="y" id="in">Sign in</button>';
   if (Notification.permission === 'granted') listen().catch(failed); else bell.hidden = false;
+  db.collection('users').onSnapshot(s => { people = Object.fromEntries(s.docs.map(d => [d.id, d.data()])); draw(); }, err => console.warn(err));
   db.collection('changes').onSnapshot(s => {
     const cards = new Map();
     for (const r of s.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => a.made - b.made)) {
-      const key = r.group || r.id;
+      const key = r.uid + ':' + (r.group || r.id);   // includes the sender, so nobody can slip into another person's card
       if (!cards.has(key)) cards.set(key, { ...r, key, ids: [], list: [] });
       cards.get(key).ids.push(r.id);
       cards.get(key).list.push(...JSON.parse(r.ops));
     }
-    all = [...cards.values()]; draw();
+    all = [...cards.values()]; ready = true; draw();
   }, err => el.textContent = err.message);
 });
 </script>
