@@ -2975,6 +2975,7 @@ const REVIEW = window.REVIEW_MODE ? previewData() : null;
 const auth = REVIEW ? REVIEW.auth : firebase.auth();
 
 // ── Approvals: edits are saved as requests; the control app applies them ──
+// Admins are exempt: with isAdmin on their own user doc, their edits save straight to Firestore.
 const Approvals = REVIEW ? { hold: work => work(), requestAdmin() {}, adminPending: () => false } : (() => {
   const fs = firebase.firestore, me = () => auth.currentUser?.uid;
   const FIELDS = ['balances','lastBankCompare','jobEarnPercent','carMaintenanceIntervals','netCashGoal','bankSpots','dashSession'];
@@ -3088,7 +3089,7 @@ const Approvals = REVIEW ? { hold: work => work(), requestAdmin() {}, adminPendi
     const real = C.prototype[t], inBatch = C === fs.WriteBatch;
     C.prototype[t] = function (...a) {
       const ref = inBatch ? a[0] : this, [d, opt] = inBatch ? a.slice(1) : a;
-      if (!me() || !mine(ref, t === 'delete' ? null : d)) return real.apply(this, a);
+      if (!me() || isAdmin || !mine(ref, t === 'delete' ? null : d)) return real.apply(this, a);
       queue.push({ t, p: ref.path, d: enc(d), m: !!opt?.merge });
       schedule();
       return inBatch ? this : Promise.resolve();
@@ -3104,7 +3105,9 @@ const Approvals = REVIEW ? { hold: work => work(), requestAdmin() {}, adminPendi
       return () => { listeners.delete(l); stop(); };
     };
   }
+  const transact = fs.Firestore.prototype.runTransaction;
   fs.Firestore.prototype.runTransaction = function (fn) {
+    if (isAdmin) return transact.call(this, fn);
     return fn({ get: r => r.get(), set(r, d, o) { r.set(d, o); return this; }, update(r, d) { r.update(d); return this; }, delete(r) { r.delete(); return this; } });
   };
   addEventListener('online', () => drain());
@@ -3114,6 +3117,80 @@ const Approvals = REVIEW ? { hold: work => work(), requestAdmin() {}, adminPendi
 })();
 
 const db   = REVIEW ? REVIEW.db : firebase.firestore();
+
+// ── Admin rights given from control.html ──
+// adminGrants/<uid> covers the whole account, adminGrants/<uid>_<key> this browser only.
+// A grant lasts until a time, or for a number of visits (one visit = one page load).
+// Firestore rules check the same documents.
+const AdminRights = REVIEW ? { start: async () => {}, stop() {}, register: async () => {}, active: () => false } : (() => {
+  const VISIT_CAP = 12 * 3600e3, stamp = () => firebase.firestore.FieldValue.serverTimestamp();
+  let key = localStorage.getItem('fm-device-key');
+  if (!key) localStorage.setItem('fm-device-key', key = crypto.randomUUID().replace(/-/g, ''));
+  const visits = {};   // uid → the visit this page load spent
+  let uid = null, grants = {}, stops = [], timer, run = 0;
+  const ms = t => t?.toMillis?.() || 0;
+  const label = () => {
+    const u = navigator.userAgent;
+    const os = /iPhone/.test(u) ? 'iPhone' : /iPad/.test(u) ? 'iPad' : /Android/.test(u) ? 'Android' : /Windows/.test(u) ? 'Windows' : /CrOS/.test(u) ? 'Chromebook' : /Mac/.test(u) ? 'Mac' : 'Linux';
+    const br = /SamsungBrowser/.test(u) ? 'Samsung Internet' : /Edg/.test(u) ? 'Edge' : /OPR/.test(u) ? 'Opera' : /Firefox|FxiOS/.test(u) ? 'Firefox' : /Chrome|CriOS/.test(u) ? 'Chrome' : 'Safari';
+    return br + ' on ' + os;
+  };
+  const active = () => {
+    const v = visits[uid];
+    return Object.values(grants).some(g => ms(g.until) > Date.now())
+      || !!(v && Date.now() < v.ends && grants[v.id] && 'openedAt' in grants[v.id]);
+  };
+  function changed() {
+    clearTimeout(timer);
+    applyAdmin();
+    const next = Math.min(...[...Object.values(grants).map(g => ms(g.until)), visits[uid]?.ends || 0].filter(t => t > Date.now()));
+    if (next < Infinity) timer = setTimeout(changed, Math.min(next - Date.now() + 500, 2e9));
+  }
+  async function register(user) {   // tells the rules, and the control page, which device this sign-in is on
+    const { claims } = await user.getIdTokenResult();
+    await db.collection('adminSessions').doc(user.uid + '_' + claims.auth_time).set({ key });
+    await db.collection('adminDevices').doc(user.uid + '_' + key).set({ uid: user.uid, device: localStorage.getItem('fm-device') || '', label: label(), seen: stamp() });
+  }
+  const detach = () => { run++; stops.forEach(s => s()); stops = []; clearTimeout(timer); };
+  const stop = () => { detach(); grants = {}; uid = null; };
+  async function start(user) {
+    detach();
+    const mine = run, me = user.uid;
+    if (uid !== me) grants = {};
+    uid = me;
+    await register(user);
+    const refs = [me + '_' + key, me].map(id => db.collection('adminGrants').doc(id));   // this device's grant is used first
+    const [account, ...snaps] = await Promise.all([db.collection('users').doc(me), ...refs].map(r => r.get({ source: 'server' })));
+    if (mine !== run) return;
+    grants = {};
+    snaps.forEach((s, i) => { if (s.exists) grants[refs[i].id] = s.data(); });
+    const spend = refs.find(r => grants[r.id]?.uses > 0);
+    const timed = Object.values(grants).some(g => ms(g.until) > Date.now());
+    if (spend && !timed && !visits[me] && account.data()?.isAdmin !== true) {
+      visits[me] = { id: spend.id, ends: Date.now() + VISIT_CAP };
+      try {
+        await spend.update({ uses: firebase.firestore.FieldValue.increment(-1), openedAt: stamp() });
+        grants[spend.id] = { ...grants[spend.id], openedAt: null };
+      } catch (e) { delete visits[me]; console.warn('Could not use an admin visit:', e); }
+      if (mine !== run) return;
+    }
+    changed();
+    for (const r of refs) stops.push(r.onSnapshot(s => { if (s.exists) grants[r.id] = s.data(); else delete grants[r.id]; changed(); }, e => console.warn(e)));
+  }
+  return { start, stop, register, active };
+})();
+
+// Admin = permanent (isAdmin on the user doc) or a live grant.
+function applyAdmin() {
+  const was = isAdmin;
+  isAdmin = !!currentUser && (permAdmin || AdminRights.active());
+  if (was === isAdmin) return;
+  if (!isAdmin) {
+    closeAdminConfirm(); closeAdminBankModal(); closeAdminUsersModal(); closeAdminModal();
+    toast('Admin rights ended — edits need approval again');
+  }
+  updateAdminUI();
+}
 
 // Resolves a pending signInWithRedirect(). mobileSignIn() below uses popup as
 // its primary sign-in method now, falling back to redirect only when a popup
@@ -3153,7 +3230,7 @@ function loadFromFirestore() {
   pendingHistoryEntries = [];
 
   // Track first fire of all listeners before doing initial render
-  const ready = { main: false, clients: false, events: false, other: false, wishlist: false, pockets: false, pocketRules: false, recurring: false, jobTypes: false, odometer: false };
+  const ready = { main: false, clients: false, events: false, other: false, wishlist: false, pockets: false, pocketRules: false, recurring: false, jobTypes: false, odometer: false, admin: false };
   let initialRenderDone = false;
 
   async function checkReady() {
@@ -3165,10 +3242,16 @@ function loadFromFirestore() {
     await processRecurringRules();
   }
 
+  // Admin grants are checked before the first render (which can write). Never hold the app up for long.
+  const adminChecked = () => { ready.admin = true; checkReady(); };
+  AdminRights.start(currentUser).catch(e => console.warn('Admin rights check failed:', e)).finally(adminChecked);
+  setTimeout(adminChecked, 4000);
+
   // Main doc (balances, enabledJobs, isAdmin)
   unsubscribers.push(userDoc().onSnapshot(snap => {
     if (snap.exists) {
       const d = snap.data();
+      permAdmin = d.isAdmin === true; applyAdmin();   // set first: it decides whether the writes below need approval
       balances = d.balances || { bank: 0, cash: 0 };
       bankSpots = d.bankSpots || {};
       dashSession = d.dashSession || null; dashLoaded = true; if (typeof renderQuick === 'function') renderQuick();
@@ -3185,7 +3268,6 @@ function loadFromFirestore() {
           'balances.tithe_cash': firebase.firestore.FieldValue.delete()
         }).catch(err => console.warn('Could not clear legacy tithe fields:', err));
       }
-      isAdmin = d.isAdmin === true;
       accountLoaded = true;
       bankAccountsRaw = (d.bankAccounts && typeof d.bankAccounts === 'object') ? d.bankAccounts : {};
       // Don't let a snapshot overwrite these while a local change to them is still unsaved.
@@ -3550,7 +3632,7 @@ function resetLocalState() {
   balances = { bank: 0, cash: 0 };
   bankAccountsRaw = {}; bankSplitLastAcct = null; bankSpots = {}; dashSession = null; dashLoaded = false;
   lastBankCompare = ''; jobEarnPercent = {}; netCashGoal = { amount: null, date: '', days: null };
-  enabledJobs = ['lawn_mowing', 'ca_it']; isAdmin = false; accountLoaded = false;
+  enabledJobs = ['lawn_mowing', 'ca_it']; isAdmin = false; permAdmin = false; accountLoaded = false; AdminRights.stop();
   clearAllPending();
   syncReset();
 }
@@ -3785,6 +3867,7 @@ let enabledJobs    = ['lawn_mowing', 'ca_it']; // this account's unlocked job id
 let carMaintenanceIntervals = { oilChange: 5000, tires: 25000, brakes: 30000 }; // miles-between defaults, editable in the Car view
 let customJobTypes = [];                        // job docs from Firestore, kind: client_service | periodic_income
 let isAdmin         = false;
+let permAdmin       = false;
 let accountLoaded   = false;
 
 // Admin "manage users" panel — live list of every account plus a listener
@@ -10836,6 +10919,7 @@ async function confirmRestore() {
     toast('Re-authentication failed or was cancelled — nothing was changed');
     return;
   }
+  await AdminRights.register(currentUser).catch(e => console.warn(e));   // signing in again changes the sign-in time
 
   const btn = document.getElementById('rp-restore-btn');
   btn.disabled = true; btn.textContent = 'Restoring…';
@@ -10843,7 +10927,7 @@ async function confirmRestore() {
     await archiveCurrentStateBeforeRestore();
     await restoreFullState(pendingRestorePayload.data);
     closeRestoreModal();
-    toast('Restore sent for approval ✓');
+    toast(isAdmin ? 'Restore complete ✓' : 'Restore sent for approval ✓');
     loadFromFirestore();
   } catch (e) {
     console.error('Restore failed:', e);
