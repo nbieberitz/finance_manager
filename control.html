@@ -1,6 +1,98 @@
-<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Control</title>
-<style>body{font:18px system-ui;background:#0d0f0d;color:#eee;margin:0;padding:14px}button{font:inherit;padding:10px 16px;margin:4px 4px 0 0;border:0;border-radius:8px}button:disabled{opacity:.5}.y{background:#2e9e5b;color:#fff}.n{background:#a33;color:#fff}.c{background:#1b1f1b;border-radius:10px;padding:12px;margin:8px 0;overflow-wrap:anywhere}small{color:#999}.warn{color:#f99}</style>
-<h2>Pending changes</h2><button class="y" id="bell" hidden>Turn on notifications</button><div id="list">Loading…</div>
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0B0D0B">
+<title>Control</title>
+<link href="https://fonts.googleapis.com/css2?family=Syne:wght@600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root { color-scheme: dark; --bg: #0B0D0B; --surface: #141714; --surface2: #1C201C; --line: #2A302B; --text: #ECEEE9; --muted: #8D968C; --green: #22C55E; --amber: #F59E0B; }
+* { box-sizing: border-box; margin: 0; padding: 0; }
+[hidden] { display: none !important; }
+body { background: var(--bg); color: var(--text); font: 16px/1.45 Inter, system-ui, sans-serif; -webkit-tap-highlight-color: transparent; }
+button { font: 600 16px Inter, system-ui, sans-serif; color: inherit; border: 0; border-radius: 12px; min-height: 48px; padding: 0 16px; cursor: pointer; background: var(--surface2); }
+button:disabled { opacity: .4; }
+button.ok { background: var(--green); color: #06210F; }
+button.deny { background: transparent; color: #FCA5A5; box-shadow: inset 0 0 0 1.5px #7F2A2A; }
+button.ghost { box-shadow: inset 0 0 0 1px var(--line); }
+button.small { font-size: 13px; min-height: 34px; padding: 0 10px; text-transform: none; letter-spacing: 0; color: var(--text); }
+button.wide { width: 100%; }
+.muted { color: var(--muted); }
+.warn { color: #FCA5A5; }
+.row { display: flex; gap: 10px; }
+.row > button { flex: 1; }
+
+.top { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: calc(env(safe-area-inset-top) + 16px) 16px 12px; background: rgba(11,13,11,.95); border-bottom: 1px solid var(--line); }
+.top h1 { font: 700 26px Syne, sans-serif; }
+.top p { color: var(--muted); font: 600 12px 'JetBrains Mono', monospace; text-transform: uppercase; letter-spacing: .12em; }
+#list { max-width: 560px; margin: 0 auto; padding: 14px 12px calc(env(safe-area-inset-bottom) + 48px); }
+h3 { display: flex; align-items: center; justify-content: space-between; margin: 20px 4px 8px; font: 600 12px 'JetBrains Mono', monospace; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); }
+.card { background: linear-gradient(160deg, #191E19, #121512); border: 1px solid var(--line); border-radius: 18px; padding: 14px; margin-bottom: 12px; overflow-wrap: anywhere; }
+.who { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; }
+.who small, .admin small { display: block; color: var(--muted); font-size: 13px; }
+.face { flex: 0 0 42px; height: 42px; border-radius: 50%; display: grid; place-items: center; background: var(--surface2); box-shadow: inset 0 0 0 2px var(--amber); font: 700 18px Syne, sans-serif; }
+.card ul { list-style: none; margin-bottom: 8px; }
+.card li { padding: 8px 0; border-top: 1px solid var(--line); }
+details { margin-bottom: 10px; color: var(--muted); font-size: 14px; }
+summary { padding: 6px 0; cursor: pointer; }
+details p { margin: 6px 0; }
+.see { width: 100%; margin-bottom: 10px; color: #BBF7D0; box-shadow: inset 0 0 0 1.5px var(--green); }
+.admin { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.empty { display: grid; gap: 4px; justify-items: center; padding: 56px 16px; color: var(--muted); }
+.empty b { color: var(--text); font: 700 20px Syne, sans-serif; }
+
+#viewer { position: fixed; inset: 0; z-index: 10; display: flex; flex-direction: column; background: var(--bg); }
+.vbar { display: flex; align-items: center; gap: 10px; padding: calc(env(safe-area-inset-top) + 8px) 10px 8px; border-bottom: 1px solid var(--line); }
+.vbar button { min-height: 40px; min-width: 40px; padding: 0 12px; }
+.vwho { flex: 1; min-width: 0; }
+.vwho b { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font: 700 17px Syne, sans-serif; }
+.vwho small { display: block; color: var(--muted); font-size: 12px; }
+.vpos { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 13px; white-space: nowrap; }
+#stage { flex: 1; min-height: 0; position: relative; }
+#stage iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: var(--bg); }
+#cover { position: absolute; inset: 0; z-index: 1; display: grid; align-content: center; justify-items: center; gap: 10px; padding: 24px; overflow: auto; text-align: center; background: var(--bg); color: var(--muted); }
+#cover b { color: var(--text); }
+#cover pre { justify-self: stretch; text-align: left; white-space: pre-wrap; font: 12px/1.6 'JetBrains Mono', monospace; background: var(--surface); border-radius: 10px; padding: 12px; color: var(--text); user-select: all; }
+.sheet { display: flex; flex-direction: column; gap: 10px; padding: 10px 12px calc(env(safe-area-inset-bottom) + 12px); background: var(--surface); border-top: 1px solid var(--line); border-radius: 18px 18px 0 0; }
+#what { max-height: 20vh; overflow: auto; overflow-wrap: anywhere; }
+.tag { display: inline-block; margin-right: 8px; padding: 2px 10px; border-radius: 99px; font: 700 12px 'JetBrains Mono', monospace; }
+.tag.new { background: #14532D; color: #BBF7D0; }
+.tag.chg { background: linear-gradient(90deg, #166534 50%, #991B1B 50%); color: #fff; }
+.tag.del { background: #7F1D1D; color: #FECACA; }
+.title { margin-top: 4px; font-weight: 600; }
+.item { display: block; width: 100%; min-height: 36px; margin-top: 4px; padding: 6px 10px; border-radius: 9px; text-align: left; font-size: 14px; font-weight: 500; }
+.diff { margin-top: 3px; font: 13px/1.5 'JetBrains Mono', monospace; color: var(--muted); }
+.diff del { color: #FCA5A5; }
+.diff ins { color: #86EFAC; text-decoration: none; font-weight: 700; }
+.step button { min-height: 42px; }
+.step .ghost:not(.main) { flex: 0 0 56px; }
+.step .main { color: #BBF7D0; box-shadow: inset 0 0 0 1.5px var(--green); }
+#toast { position: fixed; left: 50%; top: calc(env(safe-area-inset-top) + 66px); transform: translateX(-50%); z-index: 20; max-width: 92vw; width: max-content; padding: 10px 18px; border-radius: 99px; background: var(--surface2); border: 1px solid var(--line); font-weight: 600; text-align: center; box-shadow: 0 8px 24px rgba(0,0,0,.5); }
+</style>
+</head>
+<body>
+<header class="top">
+  <div><h1>Approvals</h1><p id="sub">Loading…</p></div>
+  <button class="ghost small" id="bell" hidden>Turn on notifications</button>
+</header>
+<main id="list"></main>
+
+<div id="viewer" hidden>
+  <header class="vbar">
+    <button class="ghost" id="back">‹ All</button>
+    <div class="vwho"><b id="vname"></b><small id="vwhen"></small></div>
+    <div class="vpos" id="vnav"><button class="ghost" id="older" aria-label="Previous request">‹</button><span id="vpos"></span><button class="ghost" id="newer" aria-label="Next request">›</button></div>
+  </header>
+  <div id="stage"><div id="cover"></div></div>
+  <footer class="sheet">
+    <div id="what"></div>
+    <div class="row step"><button class="ghost" id="prev" aria-label="Previous change">‹</button><button class="ghost main" id="showme">Show me</button><button class="ghost" id="next" aria-label="Next change">›</button></div>
+    <div class="row"><button class="deny" id="vdeny">Deny</button><button class="ok" id="vok">Approve</button></div>
+  </footer>
+</div>
+<div id="toast" role="status" hidden></div>
+
 <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore-compat.js"></script>
@@ -17,28 +109,16 @@ firebase.initializeApp({
   messagingSenderId: "812739334467",
   appId: "1:812739334467:web:12cf4972c373ebad09dff6"
 });
-const auth = firebase.auth(), db = firebase.firestore(), el = document.getElementById('list'), bell = document.getElementById('bell');
+const auth = firebase.auth(), db = firebase.firestore();
 const review = firebase.functions().httpsCallable('review', { timeout: 300000 });
-let all = [], busy = false, ready = false, people = {};
+const $ = id => document.getElementById(id);
+const list = $('list'), bell = $('bell'), viewer = $('viewer'), cover = $('cover');
+let all = [], busy = false, ready = false, first = true, people = {}, view = null;
 const esc = v => String(v).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const stable = v => JSON.stringify(v, (k, x) => x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort()) : x);
-const show = v => esc(v === undefined ? '—' : stable(v));
-const blank = v => v == null || v === '' || stable(v) === '{}';
-const describe = o => {
-  const p = o.p.split('/'), account = p.length === 2, del = o.t === 'delete';
-  if (o.p.endsWith('_meta')) return '';
-  if (account && o.d && 'dashSession' in o.d) return `<p><b>DoorDash session ${o.d.dashSession?.__del ? 'ended' : 'started'}</b></p>`;
-  const rows = Object.entries((del ? o.b : o.d) || {})
-    .filter(([k, v]) => !(account && k === 'balances') && (del || !o.b || stable(o.b[k]) !== stable(v)) && !(blank(v) && blank(o.b?.[k])))
-    .map(([k, v]) => `<br><small>${esc(k)}:</small> ${o.b && !del ? show(o.b[k]) + ' → ' : ''}${show(v)}`).join('');
-  if (account) return rows && `<p><b>Settings</b>${rows}</p>`;
-  return `<p><b>${del ? 'Delete' : o.b ? 'Change' : 'Add'} ${esc(p[2])}</b>${rows}</p>`;
-};
-const summary = list => {
-  const n = {};
-  for (const o of list) { const k = (o.t === 'delete' ? 'Delete ' : 'Save ') + (o.p.split('/')[2] || 'settings'); n[k] = (n[k] || 0) + 1; }
-  return '<p><b>Bulk change (a restore or a cleanup)</b>' + Object.entries(n).map(([k, v]) => `<br>${esc(k)}: ${v}`).join('') + '</p>';
-};
+const text = html => new DOMParser().parseFromString(String(html), 'text/html').body.textContent;   // reads only, runs nothing
+
+// ── What kind of request is it ────────────────────────────
 // The only account-level fields the app ever asks to change. Keep in step with FIELDS in index.html.
 const FIELDS = ['balances', 'lastBankCompare', 'jobEarnPercent', 'carMaintenanceIntervals', 'netCashGoal', 'bankSpots', 'dashSession'];
 const adminAsk = c => c.list.length === 1 && c.list[0].t === 'update' && c.list[0].p === 'users/' + c.uid && stable(c.list[0].d) === '{"isAdmin":true}';
@@ -48,30 +128,74 @@ const odd = c => c.list.some(o => {
   return p[0] !== 'users' || p[1] !== c.uid || (p.length === 2 && (o.t === 'delete' || Object.keys(o.d || {}).some(k => !FIELDS.includes(k.split('.')[0]))));
 });
 const normal = c => !adminAsk(c) && !odd(c);
-const who = id => esc(people[id]?.email || id);
+const who = c => people[c.uid]?.displayName || c.name || c.uid;
+const ago = t => { const m = Math.round((Date.now() - t) / 60000); return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }); };
+const isLine = o => /^users\/[^/]+\/history\/(?!_meta$)[^/]+$/.test(o.p);
+const messages = c => c.list.filter(o => isLine(o) && o.t !== 'delete' && o.d?.message).map(o => ({ id: o.p.split('/').pop(), message: text(o.d.message) }));
+
+// ── Raw details of a request (what the sender's app says it sent) ──
+const at = (o, k) => k.split('.').reduce((x, p) => x?.[p], o);
+const val = v => esc(v === undefined ? '—' : stable(v));
+const blank = v => v == null || v === '' || stable(v) === '{}';
+const describe = o => {
+  const p = o.p.split('/'), account = p.length === 2, del = o.t === 'delete';
+  if (o.p.endsWith('_meta')) return '';
+  if (account && o.d && 'dashSession' in o.d) return `<p><b>DoorDash session ${o.d.dashSession?.__del ? 'ended' : 'started'}</b></p>`;
+  const rows = Object.entries((del ? o.b : o.d) || {})
+    .filter(([k, v]) => !(account && k === 'balances') && (del || !o.b || stable(at(o.b, k)) !== stable(v)) && !(blank(v) && blank(at(o.b, k))))
+    .map(([k, v]) => `<br><small>${esc(k)}:</small> ${o.b && !del ? val(at(o.b, k)) + ' → ' : ''}${val(v)}`).join('');
+  if (account) return rows && `<p><b>Settings</b>${rows}</p>`;
+  return `<p><b>${del ? 'Delete' : o.b ? 'Change' : 'Add'} ${esc(p[2])}</b>${rows}</p>`;
+};
+const summary = ops => {
+  const n = {};
+  for (const o of ops) { const k = (o.t === 'delete' ? 'Delete ' : 'Save ') + (o.p.split('/')[2] || 'settings'); n[k] = (n[k] || 0) + 1; }
+  return '<p><b>Bulk change (a restore or a cleanup)</b>' + Object.entries(n).map(([k, v]) => `<br>${esc(k)}: ${v}`).join('') + '</p>';
+};
+
+// ── The list ──────────────────────────────────────────────
 function card(c) {
-  const off = busy ? ' disabled' : '', key = esc(c.key);
-  let body, yes = `<button class="y" data-ok="${key}"${off}>Approve</button>`;
+  const off = busy ? ' disabled' : '', key = esc(c.key), name = who(c);
+  const deny = `<button class="deny" data-no="${key}"${off}>Deny</button>`;
+  let body, actions;
   if (adminAsk(c)) {
-    body = `<p><b>Wants admin rights</b><br>${who(c.uid)}</p>`;
-    yes = `<button class="y" data-grant="${key}"${off}>Approve</button>`;
+    body = `<p><b>Wants admin rights</b><br><span class="muted">${esc(people[c.uid]?.email || c.uid)}</span></p><br>`;
+    actions = `<div class="row">${deny}<button class="ok" data-grant="${key}"${off}>Approve</button></div>`;
   } else if (odd(c)) {
-    body = '<p class="warn"><b>The app never sends this. Deny it.</b></p><small>' + c.list.slice(0, 10).map(o => esc(`${o.t} ${o.p} ${stable(o.d)}`)).join('<br>') + '</small><br>';
-    yes = '';
-  } else body = c.list.length > 40 ? summary(c.list) : c.list.map(describe).join('') || '<p>Balance update</p>';
-  return `<div class="c"><small>${new Date(c.made).toLocaleString()} · device ${esc(String(c.device).slice(0, 6))}</small>${body}${yes}<button class="n" data-no="${key}"${off}>Deny</button></div>`;
+    body = '<p class="warn"><b>The app never sends this. Deny it.</b></p><p class="muted"><small>' + c.list.slice(0, 10).map(o => esc(`${o.t} ${o.p} ${stable(o.d)}`)).join('<br>') + '</small></p><br>';
+    actions = `<div class="row">${deny}</div>`;
+  } else {
+    const said = messages(c);
+    body = '<ul>' + (said.length ? said.slice(0, 4).map(m => `<li>${esc(m.message)}</li>`).join('') + (said.length > 4 ? `<li>+ ${said.length - 4} more</li>` : '') : `<li>${c.list.length === 1 ? '1 edit' : c.list.length + ' edits'}</li>`) + '</ul>'
+      + `<details><summary>Raw details</summary>${c.list.length > 40 ? summary(c.list) : c.list.map(describe).join('') || '<p>Balance update</p>'}</details>`;
+    actions = `<button class="see" data-see="${key}"${off}>See it in their app</button><div class="row">${deny}<button class="ok" data-ok="${key}"${off}>Approve</button></div>`;
+  }
+  return `<article class="card"><div class="who"><span class="face">${esc((name[0] || '?').toUpperCase())}</span><div><b>${esc(name)}</b><small>${ago(c.made)} · device ${esc(String(c.device).slice(0, 6))}</small></div></div>${body}${actions}</article>`;
 }
 function draw() {
   if (!ready) return;
   const off = busy ? ' disabled' : '', users = [...new Set(all.map(c => c.uid))], ok = all.filter(normal);
-  const waiting = !all.length ? '<p>Nothing waiting.</p>' : (ok.length ? `<button class="y" data-all=""${off}>Approve all (${ok.length})</button>` : '') + users.map(u => {
+  $('sub').textContent = busy ? 'Working…' : all.length ? `${all.length} waiting` : 'Nothing waiting';
+  let html = all.length ? '' : '<div class="empty"><b>All caught up</b><span>New requests show up here.</span></div>';
+  if (ok.length > 1) html += `<button class="ok wide" data-all=""${off}>Approve all (${ok.length})</button>`;
+  for (const u of users) {
     const mine = all.filter(c => c.uid === u);
-    return `<h3>${esc(mine[0].name)}</h3>` + (mine.some(normal) ? `<button class="y" data-all="${esc(u)}"${off}>Approve all for them</button>` : '') + mine.map(card).join('');
-  }).join('');
+    html += `<h3><span>${esc(who(mine[0]))}</span>${mine.filter(normal).length > 1 ? `<button class="ghost small" data-all="${esc(u)}"${off}>Approve all for them</button>` : ''}</h3>` + mine.map(card).join('');
+  }
   const admins = Object.entries(people).filter(([id, p]) => p.isAdmin === true && id !== auth.currentUser?.uid);
-  el.innerHTML = waiting + (admins.length ? '<h3>Admins</h3>' + admins.map(([id, p]) =>
-    `<div class="c">${esc(p.displayName || 'No name')}<br><small>${who(id)}</small><br><button class="n" data-revoke="${esc(id)}"${off}>Remove admin</button></div>`).join('') : '');
+  if (admins.length) html += '<h3>Admins</h3>' + admins.map(([id, p]) =>
+    `<article class="card admin"><div><b>${esc(p.displayName || 'No name')}</b><small>${esc(p.email || id)}</small></div><button class="deny" data-revoke="${esc(id)}"${off}>Remove admin</button></article>`).join('');
+  list.innerHTML = html;
+
+  if (view) {   // keep the open preview honest
+    const c = all.find(c => c.key === view.key);
+    if (!c || !normal(c)) { closeViewer(); toast('That request is no longer waiting.'); }
+    else if (stable(c.list) !== view.sig) { toast('That request changed. Reloading it.'); preview(view.key); }
+    else paint();
+  }
 }
+
+// ── Approving and denying ─────────────────────────────────
 // Denying a change also denies later ones built on the same records.
 function dependents(c) {
   const keys = x => x.list.map(o => o.p).filter(p => p.split('/').length > 2 && !p.endsWith('_meta'));
@@ -79,36 +203,240 @@ function dependents(c) {
   for (const d of all) if (d !== c && d.uid === c.uid && d.made > c.made && keys(d).some(p => hit.has(p))) { out.push(d); keys(d).forEach(p => hit.add(p)); }
   return out;
 }
-el.onclick = async e => {
-  const t = e.target.dataset;
-  if (e.target.id === 'in') return auth.signInWithPopup(new firebase.auth.GoogleAuthProvider());
-  let work;
-  if (t.grant) {
-    const c = all.find(c => c.key === t.grant && adminAsk(c));
+async function act(what, arg, seen) {
+  if (busy) return;
+  let work, said, handled = [];
+  if (what === 'grant') {
+    const c = all.find(c => c.key === arg && adminAsk(c));
     if (!c || !confirm(`Give ${people[c.uid]?.email || c.name} admin rights?`)) return;
     // Grant it from here, then clear the request without having the server apply it.
     work = async () => { await db.doc('users/' + c.uid).update({ isAdmin: true }); await review({ ids: c.ids, approve: false }); };
-  } else if (t.revoke) {
-    if (!confirm(`Remove admin from ${people[t.revoke]?.email || t.revoke}?`)) return;
-    work = () => db.doc('users/' + t.revoke).update({ isAdmin: false });
+    said = 'Admin rights given';
+  } else if (what === 'revoke') {
+    if (!confirm(`Remove admin from ${people[arg]?.email || arg}?`)) return;
+    work = () => db.doc('users/' + arg).update({ isAdmin: false });
+    said = 'Admin rights removed';
   } else {
     let cards, approve = true;
-    if (t.all !== undefined) cards = all.filter(c => normal(c) && (!t.all || c.uid === t.all));
-    else if (t.ok) cards = all.filter(c => c.key === t.ok && normal(c));
-    else if (t.no) {
-      const c = all.find(c => c.key === t.no);
+    if (what === 'all') cards = all.filter(c => normal(c) && (!arg || c.uid === arg));
+    else if (what === 'ok') cards = all.filter(c => c.key === arg && normal(c));
+    else {
+      const c = all.find(c => c.key === arg);
       if (!c) return;
       cards = dependents(c); approve = false;
       if (cards.length > 1 && !confirm(`This also denies ${cards.length - 1} later change(s) built on it.`)) return;
-    } else return;
+    }
     if (!cards.length) return;
-    work = () => review({ ids: cards.flatMap(c => c.ids), approve });
+    handled = cards.map(c => c.key);
+    // From the preview, approve exactly what was shown there.
+    work = () => review({ ids: approve && seen ? seen : cards.flatMap(c => c.ids), approve });
+    said = approve ? 'Approved' : 'Denied';
   }
+  const watching = !!view;
+  closeViewer();
   busy = true; draw();
-  try { await work(); }
-  catch (err) { alert(err.message); }
-  busy = false; draw();
+  try {
+    await work();
+    busy = false; draw();
+    toast(said);
+    const next = watching && all.find(c => normal(c) && !handled.includes(c.key));
+    if (next) preview(next.key);
+  } catch (err) { busy = false; draw(); alert(err.message); }
+}
+list.onclick = e => {
+  const b = e.target.closest('button'); if (!b) return;
+  const t = b.dataset;
+  if (b.id === 'in') return auth.signInWithPopup(new firebase.auth.GoogleAuthProvider());
+  if (t.see) preview(t.see);
+  else if (t.grant) act('grant', t.grant);
+  else if (t.revoke) act('revoke', t.revoke);
+  else if (t.all !== undefined) act('all', t.all);
+  else if (t.ok) act('ok', t.ok);
+  else if (t.no) act('no', t.no);
 };
+
+// ── Working out what a request really changes ─────────────
+// Same rules as index.html uses to lay waiting edits over the saved records.
+const plain = v => !!v && v.constructor === Object;
+const put = (o, [k, ...rest], v) => { if (rest.length) return put(o[k] = { ...o[k] }, rest, v); if (v?.__del) delete o[k]; else o[k] = v?.__inc !== undefined ? (o[k] || 0) + v.__inc : v; };
+const merge = (o, d) => { for (const [k, v] of Object.entries(d)) if (plain(v) && !v.__del && v.__inc === undefined) merge(o[k] = { ...o[k] }, v); else put(o, [k], v); return o; };
+const apply = (cur, op) => {
+  if (op.t === 'delete') return undefined;
+  if (op.t === 'set') return merge(op.m ? { ...cur } : {}, op.d);
+  const out = { ...cur }; for (const [k, v] of Object.entries(op.d)) put(out, k.split('.'), v); return out;
+};
+const applyAll = (records, ops) => {
+  const out = { ...records };
+  for (const o of ops) { const v = apply(out[o.p], o); if (v === undefined) delete out[o.p]; else out[o.p] = v; }
+  return out;
+};
+const COLLECTIONS = ['clients', 'jobs', 'other', 'wishlist', 'pockets', 'pocketRules', 'recurring', 'odometer'];
+async function readRecords(uid) {
+  const u = db.collection('users').doc(uid);
+  const singles = await Promise.all([u.get(), u.collection('history').doc('_meta').get()]);
+  const lists = await Promise.all([u.collection('history').orderBy('ts', 'desc').limit(50).get(), db.collection('jobTypes').get(), ...COLLECTIONS.map(n => u.collection(n).get())]);
+  const records = {};
+  for (const d of singles) if (d.exists) records[d.ref.path] = d.data();
+  for (const s of lists) s.forEach(d => { records[d.ref.path] = d.data(); });
+  return records;
+}
+
+const JOB_NAMES = { lawn_mowing: 'Lawn Mowing', ca_it: 'CA – IT', car: 'Car', work_for_moores: 'Work for Moores', doordash: 'DoorDash' };
+const PAGES = { income: 'Income & Expenses', pockets: 'Pockets', wishlist: 'Wishlist', recurring: 'Recurring', home: 'Home' };
+const SETTINGS = { balances: 'Cash / bank balance', netCashGoal: 'Net cash goal', bankSpots: 'Where bank money is', dashSession: 'DoorDash session', lastBankCompare: 'Last bank compare date', jobEarnPercent: 'Earnings percent', carMaintenanceIntervals: 'Maintenance intervals' };
+const money = v => '$' + (+v || 0).toFixed(2);
+const day = v => { const [y, m, d] = String(v ?? '').split('-'); return d ? `${+m}/${+d}/${y.slice(2)}` : String(v ?? ''); };
+const say = v => v === undefined || v === null || v === '' ? '—'
+  : Array.isArray(v) ? v.map(x => x && typeof x === 'object' ? Object.values(x).join(' ') : x).join(', ') || '—'
+  : typeof v === 'object' ? Object.entries(v).map(([k, x]) => `${k} ${x && typeof x === 'object' ? JSON.stringify(x) : x}`).join(', ') || '—' : String(v);
+
+function placeOf(c) {   // which page of the app shows it
+  const r = c.now || c.was || {};
+  if (c.col === 'jobs' || c.col === 'clients') return 'job:' + (r.job || 'lawn_mowing');
+  if (c.col === 'odometer' || (c.col === 'other' && r.job === 'car')) return 'job:car';
+  if (c.col === 'other') return 'income';
+  if (c.col === 'pockets' || c.col === 'pocketRules') return 'pockets';
+  if (c.col === 'wishlist' || c.col === 'recurring') return c.col;
+  return { carMaintenanceIntervals: 'job:car', jobEarnPercent: 'job:ca_it', dashSession: 'job:doordash' }[c.id] || 'home';
+}
+function titleOf(c, uid, records) {
+  const r = c.now || c.was || {}, mine = path => records[`users/${uid}/${path}`];
+  const jobName = id => JOB_NAMES[id] || records['jobTypes/' + id]?.label || id;
+  const rate = name => Object.entries(records).find(([p, v]) => p.startsWith(`users/${uid}/clients/`) && v.name === name)?.[1].rate;
+  const parts = {
+    settings: () => [SETTINGS[c.id] || c.id],
+    odometer: () => [`${Number(r.odometer).toLocaleString()} mi`, day(r.date)],
+    jobs: () => [r.client || r.title, r.date ? day(r.date) : r.dateStart ? `${day(r.dateStart)} – ${day(r.dateEnd)}` : '', money(r.amount ?? rate(r.client))],
+    other: () => [r.desc, (r.type === 'expense' ? '−' : '+') + money(r.amount)],
+    clients: () => [r.name, r.rate !== undefined && money(r.rate)],
+    pockets: () => [r.name, money(r.balance)],
+    pocketRules: () => [`${r.percent}% of ${r.jobId === '__all_income__' ? 'all income' : r.jobId === '__general_income__' ? 'general income' : jobName(r.jobId)}`, mine('pockets/' + r.pocketId)?.name],
+    wishlist: () => [r.title, money(r.price)],
+    recurring: () => [r.desc || r.client || (r.kind === 'moores' ? 'Work for Moores' : 'CA IT paycheck'), r.amount !== undefined && money(r.amount)]
+  };
+  const area = c.place.startsWith('job:') ? jobName(c.place.slice(4)) : PAGES[c.place];
+  return `${area}: ${(parts[c.col]?.() || [c.id]).filter(Boolean).join(' · ')}`;
+}
+const diffsOf = c => c.kind !== 'chg' ? [] : Object.keys({ ...c.was, ...c.now })
+  .filter(k => !['id', 'createdAt', 'payId', 'seq'].includes(k) && stable(c.was?.[k]) !== stable(c.now?.[k]))
+  .map(k => ({ field: k.replace(/[A-Z]/g, m => ' ' + m.toLowerCase()), was: say(c.was?.[k]), now: say(c.now?.[k]) }));
+
+// Compares the records before and after the request, so the list does not depend on what the sender claims.
+function findChanges(c, before, after) {
+  const out = [];
+  for (const path of new Set(c.list.map(o => o.p))) {
+    const [, , col, id] = path.split('/');
+    if (col === 'history' || col === 'restoreArchive') continue;
+    const was = before[path], now = after[path];
+    if (!col) {
+      for (const k of FIELDS) if (stable(was?.[k]) !== stable(now?.[k])) out.push({ col: 'settings', id: k, kind: 'chg', was: { [k]: was?.[k] }, now: { [k]: now?.[k] } });
+    } else if (stable(was) !== stable(now)) out.push({ col, id, kind: !was ? 'new' : !now ? 'del' : 'chg', was, now });
+  }
+  const records = { ...before, ...after };
+  for (const x of out) { x.place = placeOf(x); x.title = titleOf(x, c.uid, records); x.diffs = diffsOf(x); }
+  return out.sort((a, b) => (a.id === 'balances') - (b.id === 'balances'));   // the balance total goes last
+}
+async function payload(c) {
+  const saved = await readRecords(c.uid);
+  const earlier = all.filter(x => x.uid === c.uid && x.made < c.made && normal(x)).flatMap(x => x.list);
+  const before = applyAll(saved, earlier), after = applyAll(before, c.list), p = people[c.uid] || {};
+  const user = { uid: c.uid, displayName: who(c), email: p.email || '', photoURL: /^https:/.test(p.photoURL || '') ? p.photoURL : '' };
+  return { rv: 'data', user, before, after, changes: findChanges(c, before, after), lines: messages(c) };
+}
+
+// ── The preview: their app in a locked-down frame ─────────
+// The frame gets copies of the records and nothing else: no login, no database, no way to reach this page.
+const READ_RULE = `match /users/{userId}/{document=**} {
+  allow read: if request.auth.token.email == 'nbieberitz@gmail.com'
+    && request.auth.token.email_verified;
+}`;
+function closeViewer() {
+  if (view) clearTimeout(view.timer);
+  view = null;
+  viewer.hidden = true;
+  viewer.querySelector('iframe')?.remove();
+}
+const message = html => { cover.innerHTML = html; cover.hidden = !html; };
+async function preview(key) {
+  const c = all.find(c => c.key === key && normal(c));
+  if (!c) return;
+  closeViewer();
+  const mine = view = { key, ids: [...c.ids], sig: stable(c.list), at: -1 };
+  if (!history.state?.preview) history.pushState({ preview: true }, '');   // so the phone's back button returns to the list
+  viewer.hidden = false;
+  message(`<span>Loading ${esc(who(c))}’s app…</span>`);
+  paint();
+  try {
+    const data = await payload(c);
+    if (view !== mine) return;
+    mine.data = data;
+    const frame = mine.frame = document.createElement('iframe');
+    frame.title = 'Their app, view only';
+    frame.setAttribute('sandbox', 'allow-scripts');
+    mine.timer = setTimeout(() => { if (view === mine) message(`<b>The preview didn’t load.</b><span>${esc(mine.error || 'Check that the new index.html is uploaded next to this page.')}</span>`); }, 25000);
+    frame.src = 'index.html?review=' + Date.now();
+    $('stage').append(frame);
+    paint();
+  } catch (e) {
+    console.error(e);
+    if (view !== mine) return;
+    message(e.code === 'permission-denied'
+      ? `<b>Your account can’t read ${esc(who(c))}’s records yet.</b><span>Add this in Firebase console → Firestore Database → Rules, then Publish:</span><pre>${esc(READ_RULE)}</pre>`
+      : `<b>Couldn’t load the preview.</b><span>${esc(e.message)}</span>`);
+  }
+}
+addEventListener('message', e => {
+  if (!view?.frame || e.source !== view.frame.contentWindow) return;   // only ever listen to our own frame
+  const m = e.data || {};
+  if (m.rv === 'hello') e.source.postMessage(view.data, '*');
+  else if (m.rv === 'error') view.error = String(m.message);
+  else if (m.rv === 'ready') { clearTimeout(view.timer); view.loaded = true; message(''); paint(); }
+});
+const KIND = { new: '+ Added', chg: '✎ Edited', del: '− Removed' };
+function paint() {
+  if (!view) return;
+  const ok = all.filter(normal), k = ok.findIndex(c => c.key === view.key), c = ok[k];
+  if (c) { $('vname').textContent = who(c); $('vwhen').textContent = `${ago(c.made)} · view only`; }
+  $('vnav').hidden = ok.length < 2;
+  $('vpos').textContent = `${k + 1} of ${ok.length}`;
+  $('older').disabled = k <= 0;
+  $('newer').disabled = k >= ok.length - 1;
+
+  const changes = view.data?.changes || [], n = changes.length, i = Math.max(view.at, 0), x = changes[i];
+  let what = '';
+  if (view.data && !n) what = view.data.lines.map(l => `<div class="title">${esc(l.message)}</div>`).join('') || '<div class="title">Nothing visible changes.</div>';
+  else if (n > 1 && view.at < 0) what = `<div class="muted">${n} changes. Tap a flashing button, or one below.</div>`   // everything at a glance first
+    + changes.map((c, k) => `<button class="item" data-i="${k}"><span class="tag ${c.kind}">${KIND[c.kind][0]}</span>${esc(c.title)}</button>`).join('');
+  else if (x) what = `<span class="tag ${x.kind}">${KIND[x.kind]}</span><span class="muted">${n > 1 ? `change ${i + 1} of ${n}` : '1 change'}</span><div class="title">${esc(x.title)}</div>`
+    + x.diffs.map(d => `<div class="diff">${esc(d.field)}: <del>${esc(d.was)}</del> → <ins>${esc(d.now)}</ins></div>`).join('');
+  $('what').innerHTML = what;
+  $('showme').textContent = view.at < 0 ? 'Show me' : 'Show again';
+  $('showme').disabled = $('vok').disabled = !view.loaded;   // approve here only once it has been drawn
+  $('prev').disabled = $('next').disabled = !view.loaded || n < 2;
+}
+function showChange(i) {
+  if (!view?.loaded) return;
+  const n = view.data.changes.length;
+  view.at = n ? (i + n) % n : 0;
+  view.frame.contentWindow.postMessage({ rv: 'go', i: view.at }, '*');
+  paint();
+}
+const step = d => { const ok = all.filter(normal), next = ok[ok.findIndex(c => c.key === view?.key) + d]; if (next) preview(next.key); };
+$('showme').onclick = () => showChange(Math.max(view.at, 0));
+$('prev').onclick = () => showChange(view.at < 0 ? -1 : view.at - 1);
+$('next').onclick = () => showChange(view.at + 1);
+$('what').onclick = e => { const b = e.target.closest('[data-i]'); if (b) showChange(+b.dataset.i); };
+$('older').onclick = () => step(-1);
+$('newer').onclick = () => step(1);
+$('vok').onclick = () => view && act('ok', view.key, view.ids);
+$('vdeny').onclick = () => view && act('no', view.key);
+$('back').onclick = () => history.state?.preview ? history.back() : closeViewer();
+addEventListener('popstate', closeViewer);
+
+let toastTimer;
+function toast(t) { const el = $('toast'); el.textContent = t; el.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => { el.hidden = true; }, 2200); }
+
+// ── Notifications and sign-in ─────────────────────────────
 async function listen() {
   const reg = await navigator.serviceWorker.register('control-sw.js', { scope: './control-push/' });
   const worker = reg.installing || reg.waiting;
@@ -123,8 +451,8 @@ bell.onclick = async () => {
   else alert('Notifications are blocked for this site in your browser settings.');
 };
 auth.onAuthStateChanged(u => {
-  if (!u) return el.innerHTML = '<button class="y" id="in">Sign in</button>';
-  if (Notification.permission === 'granted') listen().catch(failed); else bell.hidden = false;
+  if (!u) { closeViewer(); $('sub').textContent = 'Signed out'; list.innerHTML = '<button class="ok wide" id="in">Sign in</button>'; return; }
+  if (window.Notification?.permission === 'granted') listen().catch(failed); else bell.hidden = !window.Notification;
   db.collection('users').onSnapshot(s => { people = Object.fromEntries(s.docs.map(d => [d.id, d.data()])); draw(); }, err => console.warn(err));
   db.collection('changes').onSnapshot(s => {
     const cards = new Map();
@@ -135,6 +463,9 @@ auth.onAuthStateChanged(u => {
       cards.get(key).list.push(...JSON.parse(r.ops));
     }
     all = [...cards.values()]; ready = true; draw();
-  }, err => el.textContent = err.message);
+    if (first) { first = false; const c = all.find(normal); if (c) preview(c.key); }   // a fresh visit opens the oldest request
+  }, err => { list.textContent = err.message; });
 });
 </script>
+</body>
+</html>
