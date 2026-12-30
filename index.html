@@ -19,6 +19,9 @@
   var isIPadOS = /Macintosh/.test(ua) && navigator.maxTouchPoints > 1;
   var widthIsMobile = window.innerWidth <= 1024;
   var isMobile = uaIsMobile || isIPadOS || widthIsMobile;
+  // Review mode: the control app shows this page in a locked-down (sandboxed) frame to preview pending changes.
+  window.REVIEW_MODE = window.parent !== window && self.origin === 'null';
+  if (window.REVIEW_MODE) { isMobile = true; document.documentElement.classList.add('review'); }
   if (isMobile) document.documentElement.classList.add('is-mobile');
   window.IS_MOBILE_DEVICE = isMobile;
   if (/[?&]quick(=|&|$)/.test(location.search)) document.documentElement.classList.add('quick-mode');
@@ -1610,6 +1613,29 @@ html.quick-mode #payment-modal > div, html.quick-mode #bank-split-modal .modal-b
 .modal-box { zoom: var(--q-k, 1); max-height: calc(88vh / var(--q-k, 1)); }
 .admin-users-list { max-height: calc(54vh / var(--q-k, 1)); }
 .bs-list { max-height: calc(40vh / var(--q-k, 1)); }
+
+/* ── Review mode (this page shown inside the control app) ── */
+html.review :is(.btn-signout, .test-mode-btn, .admin-badge, .m-admin-badge-btn, #backup-badge, #sync-indicator) { display: none !important; }
+html.review :is(input, select, textarea) { pointer-events: none; }
+html.review .auth-user img:not([src^="http"]) { display: none; }
+@keyframes rv-new { 0%, 100% { background-color: rgba(34,197,94,.10); box-shadow: 0 0 0 2px rgba(34,197,94,.5); } 50% { background-color: rgba(34,197,94,.42); box-shadow: 0 0 0 4px #22c55e, 0 0 22px 6px rgba(34,197,94,.55); } }
+@keyframes rv-chg { 0%, 49% { background-color: rgba(34,197,94,.32); box-shadow: 0 0 0 3px #22c55e; } 50%, 100% { background-color: rgba(239,68,68,.32); box-shadow: 0 0 0 3px #ef4444; } }
+@keyframes rv-del { 0%, 100% { background-color: rgba(239,68,68,.10); box-shadow: 0 0 0 2px rgba(239,68,68,.5); } 50% { background-color: rgba(239,68,68,.42); box-shadow: 0 0 0 4px #ef4444, 0 0 22px 6px rgba(239,68,68,.55); } }
+@keyframes rv-row-new { 0%, 100% { background-color: rgba(34,197,94,.14); box-shadow: inset 0 2px 0 #22c55e, inset 0 -2px 0 #22c55e; } 50% { background-color: rgba(34,197,94,.45); box-shadow: inset 0 4px 0 #22c55e, inset 0 -4px 0 #22c55e; } }
+@keyframes rv-row-chg { 0%, 49% { background-color: rgba(34,197,94,.32); box-shadow: inset 0 3px 0 #22c55e, inset 0 -3px 0 #22c55e; } 50%, 100% { background-color: rgba(239,68,68,.32); box-shadow: inset 0 3px 0 #ef4444, inset 0 -3px 0 #ef4444; } }
+html.review .rv-new { animation: rv-new 1.2s ease-in-out infinite !important; }
+html.review .rv-chg { animation: rv-chg 1.2s steps(1) infinite !important; }
+html.review .rv-del { animation: rv-del 1.2s ease-in-out infinite !important; }
+html.review tr.rv-new, html.review tr.rv-chg { animation: none !important; }
+html.review tr.rv-new > td { animation: rv-row-new 1.2s ease-in-out infinite !important; }
+html.review tr.rv-chg > td { animation: rv-row-chg 1.2s steps(1) infinite !important; }
+html.review .rv-host { position: relative; overflow: visible; }
+.rv-tag { position: absolute; top: -11px; right: 12px; z-index: 6; padding: 2px 9px; border-radius: 999px; font: 700 12px/16px 'JetBrains Mono', monospace; color: #fff; white-space: nowrap; pointer-events: none; animation: rv-tag 1.2s steps(1) infinite, rv-bob .6s ease-in-out infinite alternate; }
+td .rv-tag { left: 4px; right: auto; }
+@keyframes rv-tag { 0%, 49% { background: #16a34a; } 50%, 100% { background: #dc2626; } }
+@keyframes rv-bob { from { transform: translateY(-3px); } to { transform: translateY(2px); } }
+.rv-was { font: 600 13px 'JetBrains Mono', monospace; color: #fca5a5; text-decoration: line-through; margin-top: 2px; }
+.rv-ghost { margin: 10px 16px; padding: 10px 14px; border-radius: 10px; border: 2px dashed #ef4444; color: #fecaca; font-size: 15px; }
 </style>
 </head>
 <body>
@@ -2890,10 +2916,66 @@ const firebaseConfig = {
   appId: "1:812739334467:web:12cf4972c373ebad09dff6"
 };
 firebase.initializeApp(firebaseConfig);
-const auth = firebase.auth();
+
+// ── Review mode: where the data comes from ────────────────
+// In the control app's preview frame there is no sign-in, no database and no storage. The control app
+// sends copies of one person's records (as saved, and with the changes) and this stands in for Firebase.
+// Nothing done in the preview can reach the real data.
+function previewData() {
+  let docs = {}, after = {}, user = null;
+  const meta = { fromCache: false, hasPendingWrites: false }, done = () => Promise.resolve();
+  const watchers = new Set(), authWatchers = [];
+  const listen = fire => { watchers.add(fire); queueMicrotask(fire); return () => watchers.delete(fire); };
+  const snapOf = path => ({ id: path.split('/').pop(), ref: docRef(path), exists: path in docs, data: () => structuredClone(docs[path]), get: f => structuredClone(docs[path]?.[f]), metadata: meta });
+  const docRef = path => ({
+    path, id: path.split('/').pop(), set: done, update: done, delete: done,
+    collection: name => query(path + '/' + name),
+    get: () => Promise.resolve(snapOf(path)),
+    onSnapshot: next => listen(() => next(snapOf(path)))
+  });
+  const TEST = { '==': (a, b) => a === b, '!=': (a, b) => a !== b, '<': (a, b) => a < b, '<=': (a, b) => a <= b, '>': (a, b) => a > b, '>=': (a, b) => a >= b, in: (a, b) => b.includes(a), 'array-contains': (a, b) => !!a?.includes(b) };
+  const query = (path, steps = []) => {
+    const then = step => query(path, [...steps, step]);
+    const run = () => {
+      const all = Object.keys(docs).filter(p => p.startsWith(path + '/') && !p.slice(path.length + 1).includes('/')).map(snapOf);
+      const list = steps.reduce((l, step) => step(l), all);
+      return { docs: list, size: list.length, empty: !list.length, forEach: f => list.forEach(f), docChanges: () => [], metadata: meta };
+    };
+    return {
+      path, id: path.split('/').pop(), add: done,
+      doc: id => docRef(path + '/' + (id || 'preview')),
+      where: (f, op, v) => then(l => l.filter(d => TEST[op](d.data()[f], v))),
+      orderBy: (f, dir) => then(l => l.filter(d => d.data()[f] !== undefined).sort((a, b) => { const x = a.data()[f], y = b.data()[f]; return (x > y ? 1 : x < y ? -1 : 0) * (dir === 'desc' ? -1 : 1); })),
+      limit: n => then(l => l.slice(0, n)),
+      get: () => Promise.resolve(run()),
+      onSnapshot: next => listen(() => next(run()))
+    };
+  };
+  const source = {
+    changes: [], lines: [],
+    records: () => docs,
+    showAfter() { docs = after; watchers.forEach(fire => fire()); },
+    db: { collection: name => query(name), doc: docRef, runTransaction: done, batch: () => ({ set() { return this; }, update() { return this; }, delete() { return this; }, commit: done }) },
+    auth: {
+      get currentUser() { return user; },
+      onAuthStateChanged(cb) { authWatchers.push(cb); if (user) queueMicrotask(() => cb(user)); return () => {}; },
+      getRedirectResult: () => new Promise(() => {}),
+      signInWithPopup: done, signInWithRedirect: done, signOut: done
+    }
+  };
+  addEventListener('message', e => {
+    if (e.source !== parent || e.data?.rv !== 'data' || user) return;
+    ({ before: docs, after, user, changes: source.changes, lines: source.lines } = e.data);
+    authWatchers.forEach(cb => cb(user));
+  });
+  parent.postMessage({ rv: 'hello' }, '*');
+  return source;
+}
+const REVIEW = window.REVIEW_MODE ? previewData() : null;
+const auth = REVIEW ? REVIEW.auth : firebase.auth();
 
 // ── Approvals: edits are saved as requests; the control app applies them ──
-const Approvals = (() => {
+const Approvals = REVIEW ? { hold: work => work(), requestAdmin() {}, adminPending: () => false } : (() => {
   const fs = firebase.firestore, me = () => auth.currentUser?.uid;
   const FIELDS = ['balances','lastBankCompare','jobEarnPercent','carMaintenanceIntervals','netCashGoal','bankSpots','dashSession'];
   let dev = localStorage.getItem('fm-device'); if (!dev) localStorage.setItem('fm-device', dev = crypto.randomUUID());
@@ -3031,7 +3113,7 @@ const Approvals = (() => {
   return { hold, requestAdmin, adminPending };
 })();
 
-const db   = firebase.firestore();
+const db   = REVIEW ? REVIEW.db : firebase.firestore();
 
 // Resolves a pending signInWithRedirect(). mobileSignIn() below uses popup as
 // its primary sign-in method now, falling back to redirect only when a popup
@@ -5620,7 +5702,7 @@ function renderPaidEvents() {
   wrap.innerHTML = `<div class="table-wrap"><table>
     <thead><tr><th>Date</th><th>${jobHasNoClients(currentJobId) ? 'Event' : 'Client'}</th><th>Amount</th><th></th></tr></thead>
     <tbody>${paid.map(j => `
-      <tr>
+      <tr data-id="${j.id}">
         <td class="mono">${fmt(j.date)}</td>
         <td>${j.client}${j.title ? `<div style="font-size:10px;color:var(--text-faint);margin-top:2px">${j.title}</div>` : ''}${(j.miles || j.titheDeductible === false) ? `<div style="font-size:10px;color:var(--text-faint);margin-top:2px">${[milesLabel(j), j.titheDeductible === false ? 'no tithe' : ''].filter(Boolean).join(' · ')}</div>` : ''}</td>
         <td class="mono amount-pos">$${eventAmount(j).toFixed(2)}</td>
@@ -5658,7 +5740,7 @@ function renderDoorDashPaid() {
   if (sum) sum.textContent = paid.length ? `${groups.length} payout${groups.length > 1 ? 's' : ''} · ${paid.length} event${paid.length > 1 ? 's' : ''} · $${total.toFixed(2)}` : '';
   const wrap = document.getElementById('paid-events-wrap'); if (!wrap) return;
   if (!paid.length) { wrap.innerHTML = '<div class="empty-state">No paid events yet — mark unpaid events paid and they land here.</div>'; return; }
-  const row = j => `<tr>
+  const row = j => `<tr data-id="${j.id}">
     <td class="mono">${fmt(j.date)}</td>
     <td>${j.client}${j.title ? `<div style="font-size:10px;color:var(--text-faint);margin-top:2px">${j.title}</div>` : ''}${(j.miles || j.titheDeductible === false) ? `<div style="font-size:10px;color:var(--text-faint);margin-top:2px">${[milesLabel(j), j.titheDeductible === false ? 'no tithe' : ''].filter(Boolean).join(' · ')}</div>` : ''}</td>
     <td class="mono amount-pos">$${eventAmount(j).toFixed(2)}</td>
@@ -11194,7 +11276,7 @@ function renderMobilePockets() {
       const color = getPocketColor(p.id);
       const rulesForPocket = pocketRules.filter(r => r.pocketId === p.id);
       const rulesText = rulesForPocket.map(r => pocketRuleDescription(r)).join(', ');
-      return `<div class="m-card">
+      return `<div class="m-card" data-id="${p.id}">
         <div class="m-card-row">
           <div class="m-card-title">${p.name}${isComplete ? ' <span class="pocket-complete-badge">✓ GOAL MET</span>' : ''}</div>
           <div class="m-card-value" style="color:${isComplete?COLOR_GREEN:color}">$${(p.balance||0).toFixed(2)}${price?` / $${price.toFixed(2)}`:''}</div>
@@ -11292,7 +11374,7 @@ function renderMobileIncomeExpenses() {
     const methodLine = isTransfer
       ? `${transferEndLabel(e.fromMethod, e.fromAcct)} → ${transferEndLabel(e.toMethod, e.toAcct)}`
       : (e.method ? entryMethodLabel(e) : '—');
-    return `<div class="m-card">
+    return `<div class="m-card" data-id="${e.id}">
       <div class="m-card-row">
         <div class="m-card-title">${e.desc}</div>
         ${amt}
@@ -11328,7 +11410,7 @@ function renderMobileWishlist() {
   wrap.innerHTML = sorted.map(w => {
     const cls = w.category==='other' ? 'badge-wother' : 'badge-witem';
     const lbl = w.category==='other' ? 'Other' : 'Item';
-    return `<div class="m-card">
+    return `<div class="m-card" data-id="${w.id}">
       <div class="m-card-row">
         <div class="m-card-title">${w.title}</div>
         <div class="m-card-value">$${parseFloat(w.price).toFixed(2)}</div>
@@ -11345,7 +11427,7 @@ function renderMobileWishlist() {
 function historyEntryStaticHTML(h) {
   const dc = {add:'dot-add',paid:'dot-paid',delete:'dot-delete',other:'dot-other',client:'dot-client',pocket:'dot-pocket',recurring:'dot-recurring'}[h.type]||'dot-add';
   const d = new Date(h.ts);
-  return `<div class="history-entry">
+  return `<div class="history-entry" data-id="${h.id}">
     <div class="history-dot ${dc}"></div>
     <div class="history-action">${h.message}</div>
     <div class="history-time">${d.toLocaleDateString('en-US',{month:'short',day:'numeric'})}<br>${d.toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'})}</div>
@@ -11409,6 +11491,150 @@ function renderMobileHistory() {
   wrap.dataset.shown = html;
   wrap.innerHTML = html;
 }
+
+// ── Review mode: highlights ───────────────────────────────
+// The control app sends the list of changes (place, kind, record). This marks them on the phone screens.
+if (REVIEW) (() => {
+  const VIEWS = ['job-view', 'ca-it-view', 'car-view', 'generic-job-view', 'pockets-view', 'recurring-view'];
+  let before = new Map(), painting, loaded = false;
+  const send = msg => parent.postMessage(msg, '*');
+  const base = () => 'users/' + currentUser.uid;
+  addEventListener('error', e => { if (!loaded) send({ rv: 'error', message: e.message }); });
+
+  initLocalBackup = () => {};                                       // nothing is backed up
+  processRecurringRules = async () => { setTimeout(start, 50); };   // nothing is generated; called once, right after the first draw
+
+  const showHistory = () => {
+    historyLog = Object.entries(REVIEW.records()).filter(([p, h]) => p.startsWith(base() + '/history/') && h.ts).map(([, h]) => h).sort((a, b) => b.ts.localeCompare(a.ts));
+    historyTotal = Math.max(REVIEW.records()[base() + '/history/_meta']?.count || 0, historyLog.length);
+    historyReady = true;
+    historyVersion++;
+  };
+  startHistory = async () => showHistory();
+  fetchHistoryPage = async page => {
+    const pages = Math.max(1, Math.ceil(historyLog.length / HISTORY_PAGE_SIZE)), p = Math.max(1, Math.min(page, pages));
+    return { page: p, pages, total: historyTotal, entries: historyLog.slice((p - 1) * HISTORY_PAGE_SIZE, p * HISTORY_PAGE_SIZE) };
+  };
+
+  // ── Finding things on screen ──
+  const rootOf = place => {
+    if (!place.startsWith('job:')) return document.getElementById(place === 'recurring' ? 'recurring-view' : 'm-screen-' + place);
+    const id = place.slice(4);
+    return document.getElementById(id === 'ca_it' ? 'ca-it-view' : id === 'car' ? 'car-view' : getJob(id).kind === 'periodic_income' ? 'generic-job-view' : 'job-view');
+  };
+  const here = () => !document.documentElement.classList.contains('m-job-open') ? document.querySelector('.m-screen.active')?.id.slice(9)
+    : recurringOpen ? 'recurring' : 'job:' + currentJobId;
+  const targetOf = c => {
+    const root = rootOf(c.place); if (!root) return null;
+    if (c.kind === 'del') return root.querySelector(`.rv-ghost[data-c="${REVIEW.changes.indexOf(c)}"]`);
+    if (c.col === 'settings') return root.querySelector('.rv-chg');
+    const id = CSS.escape(String(c.col === 'pocketRules' ? c.now.pocketId : c.id));
+    return root.querySelector(['erow-', 'it-row-', 'gj-row-', 'cxrow-', 'odorow-', 'orow-', 'wlrow-', 'rec-row-', 'crow-'].map(p => '#' + p + id).join() + `, .m-card[data-id="${id}"], tr[data-id="${id}"]`)
+      || root.querySelector(`[onclick*="'${id}'"]`)?.closest('tr, .history-row, .m-card');
+  };
+  const reveal = el => {   // open anything folded shut around it
+    for (let p = el.parentElement; p && !VIEWS.includes(p.id) && !p.classList.contains('m-screen'); p = p.parentElement) {
+      if (p.style.display === 'none') p.style.display = '';
+      if (p.classList.contains('client-events-panel')) p.classList.add('open');
+    }
+  };
+  // Totals, balances, pockets and job tiles, so their numbers can be compared with before.
+  const cells = () => [...document.querySelectorAll('#mobile-app .metric, #mobile-app .job-btn, #m-pockets-body .m-card')].map(el => {
+    const name = el.querySelector('.metric-label, .job-btn-label, .m-card-title'), val = el.querySelector('.metric-value, .job-btn-sub, .m-card-value');
+    return name && val ? { el, val, key: el.closest('.m-screen')?.id + '|' + name.textContent.trim() } : null;
+  }).filter(Boolean);
+
+  // ── Highlighting (redone whenever the app redraws) ──
+  const watcher = new MutationObserver(() => { clearTimeout(painting); painting = setTimeout(mark, 60); });
+  function mark() {
+    watcher.disconnect();
+    document.querySelectorAll('.rv-tag, .rv-ghost, .rv-was').forEach(e => e.remove());
+    document.querySelectorAll('.rv-new, .rv-chg, .rv-del').forEach(e => e.classList.remove('rv-new', 'rv-chg', 'rv-del'));
+
+    for (const c of cells()) {
+      const old = before.get(c.key);
+      if (old === undefined || old === c.val.textContent.trim()) continue;
+      c.el.classList.add('rv-chg');
+      if (!c.el.matches('.job-btn')) c.val.insertAdjacentHTML('afterend', `<div class="rv-was">was ${ajEsc(old)}</div>`);
+    }
+
+    REVIEW.changes.forEach((c, i) => {
+      if (c.kind === 'del') {
+        if (here() === c.place) rootOf(c.place)?.firstElementChild?.insertAdjacentHTML('afterend', `<div class="rv-ghost rv-del" data-c="${i}"><b>− REMOVED</b><br><s>${ajEsc(c.title)}</s></div>`);
+        return;
+      }
+      const el = c.col !== 'settings' && targetOf(c);
+      if (!el) return;
+      reveal(el);
+      el.classList.add('rv-' + c.kind);
+      const host = el.tagName === 'TR' ? el.cells[0] : el;
+      host.classList.add('rv-host');
+      host.insertAdjacentHTML('beforeend', `<span class="rv-tag">▼ ${c.kind === 'new' ? 'NEW' : 'EDITED'}</span>`);
+    });
+    for (const l of REVIEW.lines) document.querySelectorAll(`#mobile-app .history-entry[data-id="${CSS.escape(l.id)}"]`).forEach(el => el.classList.add('rv-new'));
+
+    // The job tiles and home buttons that lead to a change: green = added, red = removed, green/red = edited or both.
+    const spots = {};
+    for (const c of REVIEW.changes) (spots[c.place] ||= new Set()).add(c.kind);
+    if (!REVIEW.changes.length && REVIEW.lines.length) spots.history = new Set(['new']);
+    const BUTTON = { pockets: '.c-purple', income: '.c-blue', wishlist: '.c-rose', history: '.c-teal' };
+    for (const [place, kinds] of Object.entries(spots)) {
+      const el = place.startsWith('job:') ? document.querySelector(`#m-jobs-grid .job-btn[onclick*="'${place.slice(4)}'"]`)
+        : BUTTON[place] && document.querySelector('#m-screen-home .m-home-btn' + BUTTON[place]);
+      if (!el) continue;
+      el.classList.remove('rv-chg');
+      el.classList.add('rv-' + (kinds.size === 1 ? [...kinds][0] : 'chg'));
+    }
+    watcher.observe(document.body, { childList: true, subtree: true });
+  }
+
+  // ── Jumping to a change (the control app's "Show me" button) ──
+  function go(place) {
+    for (const id of VIEWS) document.getElementById(id).style.display = 'none';
+    document.getElementById('main-view').style.display = 'block';
+    currentJobId = null; recurringOpen = false; pocketsOpen = false;
+    mShowPage(place.startsWith('job:') || place === 'recurring' ? 'home' : place);
+    if (place.startsWith('job:')) mOpenJob(place.slice(4));
+    else if (place === 'recurring') { document.documentElement.classList.add('m-job-open'); openRecurring(); }
+    else if (place === 'income') mOpenIncome();
+    else if (place === 'history') mOpenHistory();
+  }
+  function reviewGo(i) {
+    const c = REVIEW.changes[i];
+    if (!c) return go(REVIEW.lines.length ? 'history' : 'home');
+    go(c.place);
+    if (c.col === 'other' && c.place === 'income') { const at = sortedOtherMoney().findIndex(e => e.id === c.id); if (at >= 0) mIeGoTo(Math.floor(at / IE_PAGE_SIZE) + 1); }
+    if (c.col === 'jobs' && c.now?.status === 'paid' && jobOf(c.now) === 'doordash') {
+      const from = c.now.payStart || payWeekStart(c.now.date);
+      openPayGroups.add(from + '_' + (c.now.payEnd || addDaysISO(from, 6))); renderPaidEvents();
+    }
+    setTimeout(() => { mark(); const el = targetOf(c); if (el) { reveal(el); el.scrollIntoView({ block: 'center' }); } }, 150);
+  }
+  addEventListener('message', e => { if (e.source === parent && e.data?.rv === 'go') reviewGo(e.data.i); });
+
+  async function start() {
+    try {
+      before = new Map(cells().map(c => [c.key, c.val.textContent.trim()]));   // drawn from the saved records
+      REVIEW.showAfter();                                                      // now with the requested changes
+      await new Promise(done => setTimeout(done, 200));
+      showHistory();
+      render();
+      mark();
+      // Start where the first flashing button is (the job tiles sit far down the home screen).
+      const lit = ':is(.rv-new, .rv-chg, .rv-del)';
+      (document.querySelector(`#m-jobs-grid ${lit}, #m-screen-home .m-home-btn${lit}`) || document.querySelector(`#m-screen-home ${lit}`))?.scrollIntoView({ block: 'center' });
+      loaded = true;
+      send({ rv: 'ready' });
+    } catch (e) { console.error(e); send({ rv: 'error', message: e.message }); }
+  }
+
+  // View only: taps may move around the app, nothing else.
+  const MOVES = '.job-btn, .m-home-btn, .m-back-btn, .client-events-toggle, .section-header:not(.static), [onclick^="close"], [onclick^="mIeGo"], [onclick^="mLoadHistoryPage"], [onclick^="mHistoryGoTo"], [onclick^="togglePay"], [onclick^="toggleSection"], [onclick^="openRecurring"]';
+  for (const type of ['click', 'change', 'input', 'submit', 'keydown']) document.addEventListener(type, e => {
+    if (type === 'click' && e.target.closest?.(MOVES)) return;
+    e.stopPropagation(); e.preventDefault();
+  }, true);
+})();
 </script>
 </body>
 </html>
