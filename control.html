@@ -1,0 +1,100 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Control</title>
+<style>body{font:18px system-ui;background:#0d0f0d;color:#eee;margin:0;padding:14px}button{font:inherit;padding:10px 16px;margin:4px 4px 0 0;border:0;border-radius:8px}button:disabled{opacity:.5}.y{background:#2e9e5b;color:#fff}.n{background:#a33;color:#fff}.c{background:#1b1f1b;border-radius:10px;padding:12px;margin:8px 0;overflow-wrap:anywhere}small{color:#999}</style>
+<h2>Pending changes</h2><button class="y" id="bell" hidden>Turn on notifications</button><div id="list">Loading…</div>
+<script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-functions-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-messaging-compat.js"></script>
+<script>
+// Firebase console → Project settings → Cloud Messaging → Web Push certificates.
+const WEB_PUSH_KEY = 'BId8Knj3Immo2sp1BDwshsJsif5WslHOCuZTnASo9so0Gy33WMDuEAOcMpjI-TXtl29etjSkUpcSCDn4vw3eR_I';
+firebase.initializeApp({
+  apiKey: "AIzaSyCbN_krdSpUY3fB6lXYwK7dwyo4HiXY_Ks",
+  authDomain: "finance-manager-56a03.firebaseapp.com",
+  projectId: "finance-manager-56a03",
+  storageBucket: "finance-manager-56a03.firebasestorage.app",
+  messagingSenderId: "812739334467",
+  appId: "1:812739334467:web:12cf4972c373ebad09dff6"
+});
+const auth = firebase.auth(), db = firebase.firestore(), el = document.getElementById('list'), bell = document.getElementById('bell');
+const review = firebase.functions().httpsCallable('review', { timeout: 300000 });
+let all = [], busy = false;
+const esc = v => String(v).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const stable = v => JSON.stringify(v, (k, x) => x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort()) : x);
+const show = v => esc(v === undefined ? '—' : stable(v));
+const blank = v => v == null || v === '' || stable(v) === '{}';
+const describe = o => {
+  const p = o.p.split('/'), account = p.length === 2, del = o.t === 'delete';
+  if (o.p.endsWith('_meta')) return '';
+  if (account && o.d && 'dashSession' in o.d) return `<p><b>DoorDash session ${o.d.dashSession?.__del ? 'ended' : 'started'}</b></p>`;
+  const rows = Object.entries((del ? o.b : o.d) || {})
+    .filter(([k, v]) => !(account && k === 'balances') && (del || !o.b || stable(o.b[k]) !== stable(v)) && !(blank(v) && blank(o.b?.[k])))
+    .map(([k, v]) => `<br><small>${esc(k)}:</small> ${o.b && !del ? show(o.b[k]) + ' → ' : ''}${show(v)}`).join('');
+  if (account) return rows && `<p><b>Settings</b>${rows}</p>`;
+  return `<p><b>${del ? 'Delete' : o.b ? 'Change' : 'Add'} ${esc(p[2])}</b>${rows}</p>`;
+};
+const summary = list => {
+  const n = {};
+  for (const o of list) { const k = (o.t === 'delete' ? 'Delete ' : 'Save ') + (o.p.split('/')[2] || 'settings'); n[k] = (n[k] || 0) + 1; }
+  return '<p><b>Bulk change (a restore or a cleanup)</b>' + Object.entries(n).map(([k, v]) => `<br>${esc(k)}: ${v}`).join('') + '</p>';
+};
+function draw() {
+  if (!all.length) return el.textContent = 'Nothing waiting.';
+  const off = busy ? ' disabled' : '', users = [...new Set(all.map(c => c.uid))];
+  el.innerHTML = `<button class="y" data-all=""${off}>Approve all (${all.length})</button>` + users.map(u => {
+    const mine = all.filter(c => c.uid === u);
+    return `<h3>${esc(mine[0].name)}</h3><button class="y" data-all="${esc(u)}"${off}>Approve all for them</button>` + mine.map(c =>
+      `<div class="c"><small>${new Date(c.made).toLocaleString()} · device ${esc(String(c.device).slice(0, 6))}</small>${c.list.length > 40 ? summary(c.list) : c.list.map(describe).join('') || '<p>Balance update</p>'}<button class="y" data-ok="${esc(c.key)}"${off}>Approve</button><button class="n" data-no="${esc(c.key)}"${off}>Deny</button></div>`).join('');
+  }).join('');
+}
+// Denying a change also denies later ones built on the same records.
+function dependents(c) {
+  const keys = x => x.list.map(o => o.p).filter(p => p.split('/').length > 2 && !p.endsWith('_meta'));
+  const hit = new Set(keys(c)), out = [c];
+  for (const d of all) if (d !== c && d.uid === c.uid && d.made > c.made && keys(d).some(p => hit.has(p))) { out.push(d); keys(d).forEach(p => hit.add(p)); }
+  return out;
+}
+el.onclick = async e => {
+  const t = e.target.dataset;
+  if (e.target.id === 'in') return auth.signInWithPopup(new firebase.auth.GoogleAuthProvider());
+  let cards, approve = true;
+  if (t.all !== undefined) cards = all.filter(c => !t.all || c.uid === t.all);
+  else if (t.ok) cards = all.filter(c => c.key === t.ok);
+  else if (t.no) {
+    cards = dependents(all.find(c => c.key === t.no)); approve = false;
+    if (cards.length > 1 && !confirm(`This also denies ${cards.length - 1} later change(s) built on it.`)) return;
+  } else return;
+  busy = true; draw();
+  try { await review({ ids: cards.flatMap(c => c.ids), approve }); }
+  catch (err) { alert(err.message); }
+  busy = false; draw();
+};
+async function listen() {
+  const reg = await navigator.serviceWorker.register('control-sw.js', { scope: './control-push/' });
+  const worker = reg.installing || reg.waiting;
+  if (!reg.active) await new Promise(done => worker.addEventListener('statechange', () => worker.state === 'activated' && done()));
+  const token = await firebase.messaging().getToken({ vapidKey: WEB_PUSH_KEY, serviceWorkerRegistration: reg });
+  await db.doc('pushTokens/' + token).set({ added: Date.now() });
+  bell.hidden = true;
+}
+const failed = err => { bell.hidden = false; alert('Notifications: ' + err.message); };
+bell.onclick = async () => {
+  if (await Notification.requestPermission() === 'granted') listen().catch(failed);
+  else alert('Notifications are blocked for this site in your browser settings.');
+};
+auth.onAuthStateChanged(u => {
+  if (!u) return el.innerHTML = '<button class="y" id="in">Sign in</button>';
+  if (Notification.permission === 'granted') listen().catch(failed); else bell.hidden = false;
+  db.collection('changes').onSnapshot(s => {
+    const cards = new Map();
+    for (const r of s.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => a.made - b.made)) {
+      const key = r.group || r.id;
+      if (!cards.has(key)) cards.set(key, { ...r, key, ids: [], list: [] });
+      cards.get(key).ids.push(r.id);
+      cards.get(key).list.push(...JSON.parse(r.ops));
+    }
+    all = [...cards.values()]; draw();
+  }, err => el.textContent = err.message);
+});
+</script>
