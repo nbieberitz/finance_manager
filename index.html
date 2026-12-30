@@ -21,7 +21,6 @@
   var isMobile = uaIsMobile || isIPadOS || widthIsMobile;
   if (isMobile) document.documentElement.classList.add('is-mobile');
   window.IS_MOBILE_DEVICE = isMobile;
-  try { if (sessionStorage.getItem('fm-unlocked') === '1') document.documentElement.classList.add('fm-unlocked'); } catch (e) {}
   if (/[?&]quick(=|&|$)/.test(location.search)) document.documentElement.classList.add('quick-mode');
 })();
 </script>
@@ -1000,11 +999,6 @@ html.is-mobile.m-job-open #pc-app :is(.pill-btn, .act-btn) { font-size: 15px; pa
 .mpg-value { font-size: 2.8rem; font-weight: 700; color: var(--teal); margin-top: 12px; }
 .mpg-note { font-size: 12px; opacity: .7; }
 html.is-mobile #pc-app .mpg-note { font-size: 15px; }
-#m-passcode { display: none; position: fixed; inset: 0; z-index: 100000; align-items: center; justify-content: center; background: var(--bg); padding: 1.5rem; }
-html.is-mobile:not(.fm-unlocked) #m-passcode { display: flex; }
-.m-pass-card { width: 100%; max-width: 320px; display: flex; flex-direction: column; align-items: center; gap: 14px; text-align: center; }
-.m-pass-sub { font-family: 'JetBrains Mono', monospace; font-size: 11px; letter-spacing: 0.18em; text-transform: uppercase; color: var(--text-faint); }
-#m-pass-input { width: 100%; text-align: center; font-size: 18px; letter-spacing: 0.15em; }
 
 /* ── Generic list card (Pockets / Jobs / Wishlist / Income) ── */
 .m-card {
@@ -1474,6 +1468,7 @@ textarea.backup-input { resize: vertical; min-height: 110px; line-height: 1.5; }
   display: inline-flex; align-items: center; gap: 5px; white-space: nowrap;
 }
 .admin-badge:hover { border-color: var(--purple); }
+.admin-badge:disabled { opacity: .6; cursor: default; }
 .admin-section-label { font-family: 'Syne', sans-serif; font-size: 12px; font-weight: 600; color: var(--text); margin: 4px 0 2px; }
 
 /* Admin — per-user job management (toggle any job for any account) */
@@ -1618,15 +1613,6 @@ html.quick-mode #payment-modal > div, html.quick-mode #bank-split-modal .modal-b
 </style>
 </head>
 <body>
-<div id="m-passcode">
-  <div class="m-pass-card">
-    <div class="m-logo" style="font-size:1.6rem">Finance Manager</div>
-    <div class="m-pass-sub">Enter passcode</div>
-    <input type="password" id="m-pass-input" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" onkeydown="if(event.key==='Enter')mCheckPasscode()" />
-    <div id="m-pass-err" style="min-height:1.2em;font-size:12px;color:var(--red)"></div>
-    <button class="pill-btn" onclick="mCheckPasscode()">Unlock</button>
-  </div>
-</div>
 <div id="pc-app">
 
 <div id="test-mode-banner" class="test-mode-banner">
@@ -2927,7 +2913,16 @@ const Approvals = (() => {
   let saved = [], outbox = [], queue = [], owner, loaded, unwatch, timer, painting, busy = false, held = 0;
   const listeners = new Set();
   const get0 = fs.DocumentReference.prototype.get, watch0 = fs.Query.prototype.onSnapshot;
-  const pending = () => [...saved, ...outbox.filter(r => !saved.some(s => s.id === r.id))].flatMap(r => r.ops).concat(queue);
+  // An admin request travels like an edit but is never previewed here: only the control app can grant it.
+  const adminOp = o => !!o.d && 'isAdmin' in o.d;
+  const pending = () => [...saved, ...outbox.filter(r => !saved.some(s => s.id === r.id))].flatMap(r => r.ops).concat(queue).filter(o => !adminOp(o));
+  const adminPending = () => [...saved, ...outbox].some(r => r.ops.some(adminOp));
+  function requestAdmin() {   // its own request, so it never gets bundled with ordinary edits
+    if (!me() || adminPending()) return;
+    const ref = db.collection('changes').doc();
+    outbox.push({ id: ref.id, ref, group: null, made: Date.now(), ops: [{ t: 'update', p: 'users/' + me(), d: { isAdmin: true } }] });
+    schedule(0);
+  }
   const view = (ref, snap) => {
     const p = ref.path; if (!p || !me() || !p.startsWith('users/' + me())) return snap;
     const isDoc = p.split('/').length % 2 === 0;
@@ -3033,7 +3028,7 @@ const Approvals = (() => {
   addEventListener('online', () => drain());
   addEventListener('beforeunload', e => { if (queue.length || outbox.length) { e.preventDefault(); e.returnValue = ''; } });
   auth.onAuthStateChanged(u => { if (!u) { unwatch?.(); owner = undefined; saved = []; outbox = []; queue = []; } });
-  return { hold };
+  return { hold, requestAdmin, adminPending };
 })();
 
 const db   = firebase.firestore();
@@ -3109,6 +3104,7 @@ function loadFromFirestore() {
         }).catch(err => console.warn('Could not clear legacy tithe fields:', err));
       }
       isAdmin = d.isAdmin === true;
+      accountLoaded = true;
       bankAccountsRaw = (d.bankAccounts && typeof d.bankAccounts === 'object') ? d.bankAccounts : {};
       // Don't let a snapshot overwrite these while a local change to them is still unsaved.
       if (!mainDocDirty) {
@@ -3472,7 +3468,7 @@ function resetLocalState() {
   balances = { bank: 0, cash: 0 };
   bankAccountsRaw = {}; bankSplitLastAcct = null; bankSpots = {}; dashSession = null; dashLoaded = false;
   lastBankCompare = ''; jobEarnPercent = {}; netCashGoal = { amount: null, date: '', days: null };
-  enabledJobs = ['lawn_mowing', 'ca_it']; isAdmin = false;
+  enabledJobs = ['lawn_mowing', 'ca_it']; isAdmin = false; accountLoaded = false;
   clearAllPending();
   syncReset();
 }
@@ -3616,6 +3612,7 @@ auth.onAuthStateChanged(user => {
         <img src="${user.photoURL || ''}" onerror="this.style.display='none'" />
         <span>${user.displayName || user.email}</span>
         <button class="admin-badge" id="admin-badge-btn" style="display:none" onclick="openAdminModal()">⚙ admin</button>
+        <button class="admin-badge" id="admin-request-btn" style="display:none" onclick="askForAdmin()">request admin</button>
         <button class="btn-signout" onclick="refreshData()" title="Refresh data">↻ refresh</button>
         <button class="btn-signout" onclick="signOut()">sign out</button>
       </div>`;
@@ -3706,6 +3703,7 @@ let enabledJobs    = ['lawn_mowing', 'ca_it']; // this account's unlocked job id
 let carMaintenanceIntervals = { oilChange: 5000, tires: 25000, brakes: 30000 }; // miles-between defaults, editable in the Car view
 let customJobTypes = [];                        // job docs from Firestore, kind: client_service | periodic_income
 let isAdmin         = false;
+let accountLoaded   = false;
 
 // Admin "manage users" panel — live list of every account plus a listener
 // that's only attached while that modal is open.
@@ -6984,7 +6982,22 @@ function updateAdminUI() {
   const mBtn = document.getElementById('m-admin-badge-btn');
   if (btn) btn.style.display = isAdmin ? 'inline-flex' : 'none';
   if (mBtn) mBtn.style.display = isAdmin ? 'flex' : 'none';
+  const req = document.getElementById('admin-request-btn');
+  if (req) {
+    const waiting = Approvals.adminPending();
+    req.style.display = accountLoaded && !isAdmin ? 'inline-flex' : 'none';
+    req.disabled = waiting;
+    req.textContent = waiting ? 'admin requested' : 'request admin';
+  }
   if (window.IS_MOBILE_DEVICE && typeof renderMobileHomeHeader === 'function') renderMobileHomeHeader();
+}
+
+// Asking changes nothing by itself. Admin is granted only when the request is approved in the control app.
+function askForAdmin() {
+  if (testMode) return toast('Exit test mode first');
+  Approvals.requestAdmin();
+  updateAdminUI();
+  toast('Admin request sent — waiting for approval');
 }
 
 function openAdminModal() { document.getElementById('admin-modal').style.display = 'flex'; }
@@ -11081,26 +11094,6 @@ function renderMobileHomeJobs() {
   renderJobsGrid('m-jobs-grid', 'mOpenJob', mJobSort);
 }
 
-// ── Mobile passcode: hardcoded for now (compared ignoring case, since phone keyboards capitalize the first letter) ──
-const MOBILE_PASSCODE = 'airplanes';
-function mCheckPasscode() {
-  const inp = document.getElementById('m-pass-input');
-  if ((inp.value || '').trim().toLowerCase() === MOBILE_PASSCODE) {
-    try { sessionStorage.setItem('fm-unlocked', '1'); } catch (e) {}
-    document.documentElement.classList.add('fm-unlocked');
-    inp.value = '';
-  } else {
-    document.getElementById('m-pass-err').textContent = 'Wrong passcode';
-    inp.value = ''; inp.focus();
-  }
-}
-
-// This account skips the passcode once it's signed in.
-auth.onAuthStateChanged(user => {
-  if (user && ((user.email || '').toLowerCase() === 'nbieberitz@gmail.com' || user.displayName === 'Nathaniel Bieberitz'))
-    document.documentElement.classList.add('fm-unlocked');
-});
-
 // ── Home screen header: title, who's signed in, refresh / test mode / sign out ──
 function renderMobileHomeHeader() {
   const el = document.getElementById('m-home-header'); if (!el) return;
@@ -11118,7 +11111,7 @@ function renderMobileHomeHeader() {
           </div>
           ${testBtn}
         </div>
-        ${u ? `<div class="auth-user" style="margin-left:auto;flex-wrap:wrap;justify-content:flex-end"><span class="sync-dot"></span><img src="${ajEsc(u.photoURL || '')}" onerror="this.style.display='none'" /><span>${ajEsc(u.displayName || u.email || '')}</span>${isAdmin ? '<button class="admin-badge" style="display:inline-flex" onclick="openAdminModal()">⚙ admin</button>' : ''}<button class="btn-signout" onclick="refreshData()">↻ refresh</button><button class="btn-signout" onclick="signOut()">sign out</button></div>` : ''}
+        ${u ? `<div class="auth-user" style="margin-left:auto;flex-wrap:wrap;justify-content:flex-end"><span class="sync-dot"></span><img src="${ajEsc(u.photoURL || '')}" onerror="this.style.display='none'" /><span>${ajEsc(u.displayName || u.email || '')}</span>${isAdmin ? '<button class="admin-badge" style="display:inline-flex" onclick="openAdminModal()">⚙ admin</button>' : accountLoaded ? `<button class="admin-badge" style="display:inline-flex" onclick="askForAdmin()" ${Approvals.adminPending() ? 'disabled' : ''}>${Approvals.adminPending() ? 'admin requested' : 'request admin'}</button>` : ''}<button class="btn-signout" onclick="refreshData()">↻ refresh</button><button class="btn-signout" onclick="signOut()">sign out</button></div>` : ''}
       </div>
       ${testMode ? `<div style="color:#fb923c;font-size:11px;margin-top:8px">TEST MODE — changes aren't saved</div>` : ''}
       <div style="height:1px;margin-top:14px;background:linear-gradient(90deg,var(--green),var(--amber) 70%,transparent)"></div>
