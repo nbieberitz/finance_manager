@@ -3129,6 +3129,7 @@ const AdminRights = REVIEW ? { start: async () => {}, stop() {}, register: async
   const visits = {};   // uid → the visit this page load spent
   let uid = null, grants = {}, stops = [], timer, run = 0;
   const ms = t => t?.toMillis?.() || 0;
+  const live = g => g.forever === true || ms(g.until) > Date.now();
   const label = () => {
     const u = navigator.userAgent;
     const os = /iPhone/.test(u) ? 'iPhone' : /iPad/.test(u) ? 'iPad' : /Android/.test(u) ? 'Android' : /Windows/.test(u) ? 'Windows' : /CrOS/.test(u) ? 'Chromebook' : /Mac/.test(u) ? 'Mac' : 'Linux';
@@ -3137,7 +3138,7 @@ const AdminRights = REVIEW ? { start: async () => {}, stop() {}, register: async
   };
   const active = () => {
     const v = visits[uid];
-    return Object.values(grants).some(g => ms(g.until) > Date.now())
+    return Object.values(grants).some(live)
       || !!(v && Date.now() < v.ends && grants[v.id] && 'openedAt' in grants[v.id]);
   };
   function changed() {
@@ -3151,6 +3152,28 @@ const AdminRights = REVIEW ? { start: async () => {}, stop() {}, register: async
     await db.collection('adminSessions').doc(user.uid + '_' + claims.auth_time).set({ key });
     await db.collection('adminDevices').doc(user.uid + '_' + key).set({ uid: user.uid, device: localStorage.getItem('fm-device') || '', label: label(), seen: stamp() });
   }
+  // control.html pings a device by its key. The rules refuse the answer once a ping is 10 s old.
+  let pinged = 0;
+  function listenForPings(me) {
+    const ref = db.collection('adminPings').doc(key);
+    let first = true;
+    stops.push(ref.onSnapshot(s => {
+      const d = s.data(), old = first && d?.ack, sent = ms(d?.sent);
+      first = false;
+      if (!sent || sent === pinged) return;
+      pinged = sent;
+      if (!old) ref.update({ ack: stamp(), by: me }).then(showPing, () => {});
+    }, e => console.warn(e)));
+  }
+  function showPing() {
+    document.getElementById('ping-pop')?.remove();
+    const el = document.createElement('div');
+    el.id = 'ping-pop';
+    el.textContent = 'Pinged Device';
+    el.style.cssText = 'position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);z-index:2147483647;background:#111827;color:#fff;font:700 22px system-ui,sans-serif;padding:22px 32px;border-radius:16px;box-shadow:0 12px 40px rgba(0,0,0,.5);white-space:nowrap';
+    document.body.appendChild(el);
+    setTimeout(() => el.remove(), 5000);
+  }
   const detach = () => { run++; stops.forEach(s => s()); stops = []; clearTimeout(timer); };
   const stop = () => { detach(); grants = {}; uid = null; };
   async function start(user) {
@@ -3158,6 +3181,7 @@ const AdminRights = REVIEW ? { start: async () => {}, stop() {}, register: async
     const mine = run, me = user.uid;
     if (uid !== me) grants = {};
     uid = me;
+    listenForPings(me);
     await register(user);
     const refs = [me + '_' + key, me].map(id => db.collection('adminGrants').doc(id));   // this device's grant is used first
     const [account, ...snaps] = await Promise.all([db.collection('users').doc(me), ...refs].map(r => r.get({ source: 'server' })));
@@ -3165,7 +3189,7 @@ const AdminRights = REVIEW ? { start: async () => {}, stop() {}, register: async
     grants = {};
     snaps.forEach((s, i) => { if (s.exists) grants[refs[i].id] = s.data(); });
     const spend = refs.find(r => grants[r.id]?.uses > 0);
-    const timed = Object.values(grants).some(g => ms(g.until) > Date.now());
+    const timed = Object.values(grants).some(live);
     if (spend && !timed && !visits[me] && account.data()?.isAdmin !== true) {
       visits[me] = { id: spend.id, ends: Date.now() + VISIT_CAP };
       try {
