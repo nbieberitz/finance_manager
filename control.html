@@ -384,6 +384,7 @@ async function act(what, arg, seen) {
 list.onclick = e => {
   const b = e.target.closest('button'); if (!b) return;
   const t = b.dataset;
+  if (b.id === 'out') return auth.signOut();
   if (b.id === 'in') return auth.signInWithPopup(new firebase.auth.GoogleAuthProvider());
   if (t.see) preview(t.see);
   else if (t.grant) act('grant', t.grant);
@@ -606,8 +607,36 @@ const rightsFailed = e => {
   rightsError = e.code === 'permission-denied' ? 'Publish the rules in firestore.rules (Firebase console → Firestore Database → Rules), then reload.' : e.message;
   drawRights();
 };
-auth.onAuthStateChanged(u => {
+// This page belongs to the first device that opens it; the Firebase rules enforce it.
+// To move it, delete controlLock/device in the Firebase console.
+let deviceKey = localStorage.getItem('fm-control-key'), signedAt;
+if (!deviceKey) localStorage.setItem('fm-control-key', deviceKey = crypto.randomUUID() + crypto.randomUUID());
+async function onThisDevice(user) {
+  signedAt = (await user.getIdTokenResult()).claims.auth_time;
+  const allowed = write => write.then(() => true, e => { if (e.code === 'permission-denied') return false; throw e; });
+  const register = () => allowed(db.doc(`controlSessions/${user.uid}_${signedAt}`).set({ key: deviceKey }));
+  if (await register()) return true;
+  const claim = db.doc('controlLock/device').set({ key: deviceKey, at: firebase.firestore.FieldValue.serverTimestamp() });
+  if (!(await allowed(claim)) || !(await register())) return false;
+  navigator.storage?.persist?.();
+  const old = await db.collection('pushTokens').get();   // other devices stop getting notifications
+  await Promise.all(old.docs.map(d => d.ref.delete()));
+  toast('Locked to this device');
+  return true;
+}
+// Signing in again (here or in the app) changes the sign-in time, which has to be registered.
+auth.onIdTokenChanged(async u => { if (u && signedAt && (await u.getIdTokenResult()).claims.auth_time !== signedAt) location.reload(); });
+
+auth.onAuthStateChanged(async u => {
   if (!u) { closeViewer(); $('sub').textContent = 'Signed out'; list.innerHTML = '<button class="ok wide" id="in">Sign in</button>'; $('rights').hidden = true; return; }
+  list.textContent = 'Checking this device…';
+  try {
+    if (!(await onThisDevice(u))) {
+      $('sub').textContent = 'Locked'; bell.hidden = true;
+      list.innerHTML = '<p class="card">Locked. This isn’t the device or account this page belongs to.</p><button class="wide" id="out">Sign out</button>';
+      return;
+    }
+  } catch (e) { list.textContent = e.message; return; }
   $('rights').hidden = false;
   db.collection('adminDevices').onSnapshot(s => { devices = s.docs.map(d => ({ ...d.data(), id: d.id })); draw(); }, rightsFailed);
   db.doc('adminNames/devices').onSnapshot(s => { names = s.data()?.names || {}; draw(); }, rightsFailed);
