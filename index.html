@@ -891,11 +891,12 @@ html.is-mobile body { padding: 0; }
 /* ── Home screen ─────────────────────────────────────────── */
 .m-home-header { padding: 3rem 1.5rem 0.5rem; text-align: center; flex-shrink: 0; }
 /* Mobile home header at 2x: test mode button, profile picture, name, admin / refresh / sign out buttons */
-html.is-mobile #m-home-header .test-mode-btn { font-size: 20px; padding: 6px 22px; }
-html.is-mobile #m-home-header .auth-user { gap: 16px; font-size: 24px; }
-html.is-mobile #m-home-header .auth-user img { width: 56px; height: 56px; border-width: 2px; }
-html.is-mobile #m-home-header .auth-user .admin-badge { font-size: 20px; padding: 8px 22px; gap: 10px; }
-html.is-mobile #m-home-header .auth-user .btn-signout { font-size: 22px; padding: 4px 12px; border-radius: 8px; }
+html.is-mobile :is(#m-home-header, #q-header) .test-mode-btn { font-size: 20px; padding: 6px 22px; }
+html.is-mobile :is(#m-home-header, #q-header) .auth-user { gap: 16px; font-size: 24px; }
+html.is-mobile :is(#m-home-header, #q-header) .auth-user img { width: 56px; height: 56px; border-width: 2px; }
+html.is-mobile :is(#m-home-header, #q-header) .auth-user .admin-badge { font-size: 20px; padding: 8px 22px; gap: 10px; }
+html.is-mobile :is(#m-home-header, #q-header) .auth-user .btn-signout { font-size: 22px; padding: 4px 12px; border-radius: 8px; }
+html.is-mobile #q-header { zoom: calc(1.2 * var(--q-k, 1)); }   /* same zoom as the home screen */
 .m-home-grid {
   flex: 1; display: grid; grid-template-columns: 1fr 1fr; gap: 14px;
   padding: 1.5rem 1.25rem 2.5rem; align-content: start;
@@ -2800,7 +2801,8 @@ td .rv-tag { left: 4px; right: auto; }
      ══════════════════════════════════════════════════════════ -->
 <!-- Quick screen: open index.html?quick — big buttons for DoorDash, odometer and gas -->
 <div id="quick-app">
-  <div class="m-home-header"><div class="q-title">Quick Log</div></div>
+  <div class="m-home-header" id="q-header"><div class="m-logo" style="font-size:3.2rem">Finance Manager</div></div>
+  <div class="q-title" style="text-align:center;margin-top:calc(14px * var(--q-k, 1))">Quick Log</div>
   <div id="quick-main" class="q-main"></div>
 </div>
 <div id="quick-ask" class="q-overlay" role="dialog" aria-modal="true">
@@ -4796,7 +4798,7 @@ function updateTestModeUI() {
     document.body.classList.remove('test-mode-active');
     if (btn) btn.style.display = currentUser ? '' : 'none';
   }
-  if (window.IS_MOBILE_DEVICE && typeof renderMobileHomeHeader === 'function') renderMobileHomeHeader();
+  if ((window.IS_MOBILE_DEVICE || document.documentElement.classList.contains('quick-mode')) && typeof renderMobileHomeHeader === 'function') renderMobileHomeHeader();
   updateBackupBadge();
 }
 
@@ -7178,7 +7180,7 @@ function updateAdminUI() {
     req.disabled = waiting;
     req.textContent = waiting ? 'admin requested' : 'request admin';
   }
-  if (window.IS_MOBILE_DEVICE && typeof renderMobileHomeHeader === 'function') renderMobileHomeHeader();
+  if ((window.IS_MOBILE_DEVICE || document.documentElement.classList.contains('quick-mode')) && typeof renderMobileHomeHeader === 'function') renderMobileHomeHeader();
 }
 
 // Asking changes nothing by itself. Admin is granted only when the request is approved in the control app.
@@ -11006,6 +11008,7 @@ function quickSignIn() { if (window.IS_MOBILE_DEVICE) mobileSignIn(); else signI
 
 function renderQuick() {
   const root = document.getElementById('quick-main'); if (!root) return;
+  renderMobileHomeHeader();
   if (!currentUser) { root.innerHTML = '<button class="m-signin-btn" onclick="quickSignIn()">Sign in with Google</button>'; return; }
   if (!dashLoaded) { root.innerHTML = '<div class="q-note">Loading…</div>'; return; }
   const s = dashSession;
@@ -11065,7 +11068,7 @@ async function quickStartOrEnd() {
     const v = await quickAsk('Starting odometer', [{ id: 'odo', label: 'Odometer', kind: 'odo' }]);
     if (!v) return;
     dashSession = { startOdometer: v.odo, date: todayISO(), startedAt: new Date().toISOString() };
-    userDoc().set({ dashSession }, { merge: true }).catch(err => { console.warn('Could not save session:', err); alert('Could not save the session — check your connection.'); });
+    if (!testMode) userDoc().set({ dashSession }, { merge: true }).catch(err => { console.warn('Could not save session:', err); alert('Could not save the session — check your connection.'); });
     renderQuick(); quickConfirm('Entered, Happy DoorDashing!');
     return;
   }
@@ -11085,7 +11088,7 @@ async function quickStartOrEnd() {
   setLeTithe(true);
   if (await addEvent()) {
     dashSession = null;
-    userDoc().update({ dashSession: firebase.firestore.FieldValue.delete() }).catch(err => console.warn('Could not clear session:', err));
+    if (!testMode) userDoc().update({ dashSession: firebase.firestore.FieldValue.delete() }).catch(err => console.warn('Could not clear session:', err));
     renderQuick(); quickConfirm('Entered ✓');
   }
 }
@@ -11093,7 +11096,7 @@ async function quickStartOrEnd() {
 function quickCancelSession() {
   if (!confirm('Cancel this DoorDash session? Nothing will be saved.')) return;
   dashSession = null;
-  userDoc().update({ dashSession: firebase.firestore.FieldValue.delete() }).catch(err => console.warn('Could not clear session:', err));
+  if (!testMode) userDoc().update({ dashSession: firebase.firestore.FieldValue.delete() }).catch(err => console.warn('Could not clear session:', err));
   renderQuick();
 }
 
@@ -11286,12 +11289,12 @@ function renderMobileHomeJobs() {
 
 // ── Home screen header: title, who's signed in, refresh / test mode / sign out ──
 function renderMobileHomeHeader() {
-  const el = document.getElementById('m-home-header'); if (!el) return;
+  const els = ['m-home-header', 'q-header'].map(id => document.getElementById(id)).filter(Boolean); if (!els.length) return;
   const u = currentUser;
   const testBtn = u ? `<button class="test-mode-btn" style="display:inline-block" onclick="${testMode ? 'exitTestMode()' : 'enterTestMode()'}">${testMode ? '⚗ exit test mode' : '⚗ test mode'}</button>` : '';
   // Same arrangement as the desktop header: title (+ test mode) on the left, who's signed in / refresh / sign out on the right.
   // On a narrow phone the right group wraps onto its own line, still right-aligned.
-  el.innerHTML = `
+  const html = `
     <div style="text-align:left">
       <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px 14px">
         <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
@@ -11306,6 +11309,7 @@ function renderMobileHomeHeader() {
       ${testMode ? `<div style="color:#fb923c;font-size:11px;margin-top:8px">TEST MODE — changes aren't saved</div>` : ''}
       <div style="height:1px;margin-top:14px;background:linear-gradient(90deg,var(--green),var(--amber) 70%,transparent)"></div>
     </div>`;
+  els.forEach(el => { el.innerHTML = html; });
 }
 
 // ── Home screen: the same figures as the desktop cards, shown above the buttons ──
