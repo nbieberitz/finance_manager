@@ -896,7 +896,7 @@ html.is-mobile :is(#m-home-header, #q-header) .auth-user { gap: 16px; font-size:
 html.is-mobile :is(#m-home-header, #q-header) .auth-user img { width: 56px; height: 56px; border-width: 2px; }
 html.is-mobile :is(#m-home-header, #q-header) .auth-user .admin-badge { font-size: 20px; padding: 8px 22px; gap: 10px; }
 html.is-mobile :is(#m-home-header, #q-header) .auth-user .btn-signout { font-size: 22px; padding: 4px 12px; border-radius: 8px; }
-html.is-mobile #q-header { zoom: calc(1.2 * var(--q-k, 1)); }   /* same zoom as the home screen */
+html.is-mobile #q-header { zoom: var(--q-head, 1.2); }   /* the home screen's zoom, less on narrow layouts */
 .m-home-grid {
   flex: 1; display: grid; grid-template-columns: 1fr 1fr; gap: 14px;
   padding: 1.5rem 1.25rem 2.5rem; align-content: start;
@@ -11001,6 +11001,8 @@ function quickScale() {
   let k = 1;
   if (matchMedia('(pointer: coarse)').matches) k = Math.min(3, Math.max(1, innerWidth / screen.width, 1 / ((window.visualViewport && visualViewport.scale) || 1)));
   document.documentElement.style.setProperty('--q-k', k.toFixed(2));
+  // The header's sizes are already 2x, so it must not take --q-k. 800px is about what it needs to stay on the home screen's two rows.
+  document.documentElement.style.setProperty('--q-head', Math.min(1.2, document.documentElement.clientWidth / 800).toFixed(3));
 }
 quickScale(); addEventListener('resize', quickScale);
 
