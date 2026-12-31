@@ -28,7 +28,9 @@ button.wide { width: 100%; }
 .top p { color: var(--muted); font: 600 12px 'JetBrains Mono', monospace; text-transform: uppercase; letter-spacing: .12em; }
 #list { max-width: 560px; margin: 0 auto; padding: 14px 12px 0; }
 #rights { max-width: 560px; margin: 0 auto; padding: 0 12px calc(env(safe-area-inset-bottom) + 48px); }
-#holders small { display: block; }
+#holders small, #targets small { display: block; }
+.acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.acts button { flex: 1; min-height: 40px; font-size: 14px; }
 .admin button { flex: none; }
 select, input { font: 500 16px Inter, system-ui, sans-serif; color: var(--text); background: var(--surface2); border: 1px solid var(--line); border-radius: 12px; min-height: 48px; min-width: 0; padding: 0 12px; }
 .give { display: grid; gap: 10px; }
@@ -87,16 +89,16 @@ details p { margin: 6px 0; }
   <h3>Admin rights</h3>
   <p class="warn" id="gerr" hidden></p>
   <div id="holders"></div>
-  <form class="card give" id="give">
+  <h3>Devices</h3>
+  <div class="card give">
     <select id="guser" aria-label="Person"></select>
-    <select id="gdev" aria-label="Device"></select>
     <div class="row">
-      <input id="gnum" type="number" min="1" step="1" value="1" required aria-label="How many">
-      <select id="gunit" aria-label="Unit"><option value="60000">minutes</option><option value="3600000" selected>hours</option><option value="86400000">days</option><option value="visits">visits</option></select>
+      <input id="gnum" type="number" min="1" step="1" value="1" aria-label="How many">
+      <select id="gunit" aria-label="Length"><option value="60000">minutes</option><option value="3600000" selected>hours</option><option value="86400000">days</option><option value="visits">visits</option><option value="forever">until removed</option></select>
     </div>
-    <button class="ok" id="gbtn">Give admin rights</button>
-    <small class="muted">One visit is one open or refresh of the app.</small>
-  </form>
+    <small class="muted">“Give admin” uses this length. One visit is one open or refresh of the app.</small>
+  </div>
+  <div id="targets"></div>
 </section>
 
 <div id="viewer" hidden>
@@ -179,11 +181,15 @@ const summary = ops => {
 let devices = [], grants = [], rightsError = '';
 const VISIT_CAP = 12 * 3600e3;   // keep in step with index.html and the rules
 const nameOf = id => people[id]?.displayName || people[id]?.email || id;
-const devName = d => d ? `${d.label} (${String(d.device).slice(0, 6)})` : 'Unknown device';
+let names = {};   // device key → your name for it
+const keyOf = d => d.id.slice(d.uid.length + 1);
+const devName = d => d ? names[keyOf(d)] || `${d.label} (${String(d.device).slice(0, 6)})` : 'Unknown device';
+const requestDevice = c => { const d = devices.find(d => d.uid === c.uid && d.device === c.device); return d && names[keyOf(d)] || 'device ' + String(c.device).slice(0, 6); };
 const devicesOf = uid => devices.filter(d => d.uid === uid).sort((a, b) => (b.seen?.toMillis() || 0) - (a.seen?.toMillis() || 0));
 const allOf = uid => { const d = devicesOf(uid); return 'All devices' + (d.length ? ': ' + d.slice(0, 3).map(devName).join(', ') + (d.length > 3 ? ` +${d.length - 3} more` : '') : ''); };
 const left = m => m < 60 ? `${m} min` : m < 2880 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${Math.round(m / 1440)} days`;
 function terms(g) {   // '' once a grant is used up
+  if (g.forever) return 'until removed';
   const until = g.until?.toMillis(), opened = g.openedAt?.toMillis();
   if (until) return until > Date.now() ? `${left(Math.ceil((until - Date.now()) / 60000))} left` : '';
   const recent = opened && Date.now() - opened < VISIT_CAP;
@@ -198,11 +204,11 @@ const fill = (sel, opts) => {   // only rebuild when the choices change, so an o
 };
 function drawRights() {
   if (!auth.currentUser) return;
-  const off = busy ? ' disabled' : '', me = auth.currentUser.uid;
+  const off = busy ? ' disabled' : '';
   const row = (name, where, how, end) => `<article class="card admin"><div><b>${esc(name)}</b><small class="muted">${esc(where)}</small><small>${esc(how)}</small></div>${end}</article>`;
   const remove = attr => `<button class="deny" ${attr}${off}>Remove</button>`;
   let html = '';
-  for (const [id, p] of Object.entries(people)) if (p.isAdmin === true) html += row(nameOf(id), allOf(id), 'Permanent', id === me ? '<span class="muted">You</span>' : remove(`data-revoke="${esc(id)}"`));
+  for (const [id, p] of Object.entries(people)) if (p.isAdmin === true) html += row(nameOf(id), allOf(id), 'Permanent', remove(`data-revoke="${esc(id)}"`));
   for (const g of grants) {
     const how = terms(g);
     if (how) html += row(nameOf(g.uid), g.id === g.uid ? allOf(g.uid) : devName(devices.find(d => d.id === g.id)), how, remove(`data-end="${esc(g.id)}"`));
@@ -210,9 +216,58 @@ function drawRights() {
   $('holders').innerHTML = html || '<p class="muted card">Nobody has admin rights.</p>';
   fill($('guser'), Object.keys(people).map(id => [id, nameOf(id)]).sort((a, b) => a[1].localeCompare(b[1])));
   const uid = $('guser').value;
-  fill($('gdev'), [[uid, 'All their devices'], ...devicesOf(uid).map(d => [d.id, `${devName(d)}, seen ${d.seen?.toDate().toLocaleDateString() || 'today'}`])]);
-  $('gbtn').disabled = busy || !!rightsError || !uid;
+  const grantText = id => { const g = grants.find(g => g.id === id); return g ? terms(g) : ''; };
+  const btn = (text, attr, cls = '') => `<button class="${cls}" ${attr}${off}>${text}</button>`;
+  const viaAccount = people[uid]?.isAdmin === true ? 'permanent' : grantText(uid);
+  const any = viaAccount || devicesOf(uid).some(d => grantText(d.id));
+  let rows = `<article class="card"><b>All devices</b><small class="muted">${esc(viaAccount ? 'Admin: ' + viaAccount : 'Not admin')}</small><div class="acts">${btn('Give admin', `data-give="${esc(uid)}"`, 'ok')}${any ? btn('Revoke all', 'data-revokeall="1"', 'deny') : ''}</div></article>`;
+  for (const d of devicesOf(uid)) {
+    const key = keyOf(d), own = grantText(d.id), ping = pings[key] || '';
+    const status = own ? 'Admin on this device: ' + own : viaAccount ? 'Admin through all devices' : 'Not admin';
+    rows += `<article class="card"><b>${esc(devName(d))}</b><small class="muted">${esc(`${d.label} · ${String(d.device).slice(0, 6)} · seen ${d.seen?.toDate().toLocaleDateString() || 'today'}`)}</small><small class="muted">${esc(status)}</small><small>${esc(ping)}</small><div class="acts">${btn('Ping device', `data-ping="${esc(key)}"${ping === 'Pinging…' ? ' disabled' : ''}`)}${btn('Rename', `data-rename="${esc(key)}"`)}${btn('Give admin', `data-give="${esc(d.id)}"`, 'ok')}${own ? btn('Revoke', `data-end="${esc(d.id)}"`, 'deny') : ''}</div></article>`;
+  }
+  $('targets').innerHTML = uid ? rows : '';
   $('gerr').textContent = rightsError; $('gerr').hidden = !rightsError;
+}
+
+const pings = {}, runs = {};
+async function ping(key) {
+  const ref = db.doc('adminPings/' + key), run = runs[key] = (runs[key] || 0) + 1;
+  pings[key] = 'Pinging…'; drawRights();
+  try {
+    await ref.set({ sent: firebase.firestore.FieldValue.serverTimestamp() });
+    let by = await new Promise(done => {
+      let stop = () => {};
+      const finish = v => { clearTimeout(timer); stop(); done(v); };
+      const timer = setTimeout(() => finish(null), 7000);
+      stop = ref.onSnapshot(s => { if (s.data()?.ack && !s.metadata.hasPendingWrites) finish(s.data().by); }, () => finish(null));
+    });
+    // No answer: expire it now. A transaction, so a reply that just landed still counts and none can come later.
+    if (!by) by = await db.runTransaction(async t => { const d = (await t.get(ref)).data(); if (d?.ack) return d.by; t.delete(ref); return null; });
+    pings[key] = by ? 'Device Pinged!' : 'Device not online or responsive';
+    toast(pings[key]);
+    if (by) {
+      pings[key] += ' Signed in there: ' + nameOf(by);
+      setTimeout(() => runs[key] === run && ref.delete().catch(() => {}), 10000);
+    }
+  } catch (e) { console.warn(e); pings[key] = 'Ping failed: ' + e.message; }
+  drawRights();
+}
+async function rename(key) {
+  const answer = prompt('Name for this device (leave empty to clear):', names[key] || '');
+  if (answer === null) return;
+  const name = answer.trim().replace(/\s+/g, ' ').slice(0, 40), ref = db.doc('adminNames/devices');
+  try {
+    const taken = await db.runTransaction(async t => {
+      const map = (await t.get(ref)).data()?.names || {};
+      if (name && Object.entries(map).some(([k, n]) => k !== key && n.toLowerCase() === name.toLowerCase())) return true;
+      if (name) map[key] = name; else delete map[key];
+      t.set(ref, { names: map });
+      return false;
+    });
+    if (taken) { alert(`Another device is already called “${name}”. Names must be unique.`); return rename(key); }
+    toast(name ? 'Device renamed' : 'Name cleared');
+  } catch (e) { alert('Could not rename: ' + e.message); }
 }
 
 function card(c) {
@@ -231,7 +286,7 @@ function card(c) {
       + `<details><summary>Raw details</summary>${c.list.length > 40 ? summary(c.list) : c.list.map(describe).join('') || '<p>Balance update</p>'}</details>`;
     actions = `<button class="see" data-see="${key}"${off}>See it in their app</button><div class="row">${deny}<button class="ok" data-ok="${key}"${off}>Approve</button></div>`;
   }
-  return `<article class="card"><div class="who"><span class="face">${esc((name[0] || '?').toUpperCase())}</span><div><b>${esc(name)}</b><small>${ago(c.made)} · device ${esc(String(c.device).slice(0, 6))}</small></div></div>${body}${actions}</article>`;
+  return `<article class="card"><div class="who"><span class="face">${esc((name[0] || '?').toUpperCase())}</span><div><b>${esc(name)}</b><small>${ago(c.made)} · ${esc(requestDevice(c))}</small></div></div>${body}${actions}</article>`;
 }
 function draw() {
   drawRights();
@@ -277,16 +332,26 @@ async function act(what, arg, seen) {
     work = () => db.doc('adminGrants/' + arg).delete();
     said = 'Admin rights removed';
   } else if (what === 'give') {
-    const { uid, id, n, unit, word } = arg;
-    if (!uid || !id || !(n >= 1)) return;
+    const uid = $('guser').value, id = arg, unit = $('gunit').value, n = Math.floor(+$('gnum').value), forever = unit === 'forever';
+    if (!uid || (!forever && !(n >= 1))) return;
+    const word = $('gunit').selectedOptions[0].text;
     const where = id === uid ? 'all their devices' : devName(devices.find(d => d.id === id));
-    if (!confirm(`Give ${nameOf(uid)} admin rights on ${where} for ${n} ${n === 1 ? word.replace(/s$/, '') : word}?`)) return;
+    const length = forever ? 'until you remove it' : `for ${n} ${n === 1 ? word.replace(/s$/, '') : word}`;
+    const note = !forever && people[uid]?.isAdmin === true ? '\n\nThey are a permanent admin, so this limits nothing until that is removed.' : '';
+    if (!confirm(`Give ${nameOf(uid)} admin rights on ${where} ${length}?${note}`)) return;
     const opened = grants.find(g => g.id === id)?.openedAt;   // topping up visits keeps the current one going
-    const data = unit === 'visits' ? { uid, uses: n, ...(opened && { openedAt: opened }) } : { uid, until: firebase.firestore.Timestamp.fromMillis(Date.now() + n * unit) };
-    work = () => db.doc('adminGrants/' + id).set(data);
+    const data = forever ? { uid, forever: true } : unit === 'visits' ? { uid, uses: n, ...(opened && { openedAt: opened }) } : { uid, until: firebase.firestore.Timestamp.fromMillis(Date.now() + n * unit) };
+    work = forever && id === uid ? () => db.doc('users/' + uid).update({ isAdmin: true }) : () => db.doc('adminGrants/' + id).set(data);
     said = 'Admin rights given';
+  } else if (what === 'revokeAll') {
+    if (!confirm(`Remove every admin right from ${arg === auth.currentUser.uid ? 'yourself' : nameOf(arg)}?`)) return;
+    work = async () => {
+      if (people[arg]?.isAdmin === true) await db.doc('users/' + arg).update({ isAdmin: false });
+      for (const g of grants.filter(g => g.uid === arg)) await db.doc('adminGrants/' + g.id).delete();
+    };
+    said = 'Admin rights removed';
   } else if (what === 'revoke') {
-    if (!confirm(`Remove admin from ${people[arg]?.email || arg}?`)) return;
+    if (!confirm(`Remove admin from ${arg === auth.currentUser.uid ? 'your own account' : people[arg]?.email || arg}?`)) return;
     work = () => db.doc('users/' + arg).update({ isAdmin: false });
     said = 'Admin rights removed';
   } else {
@@ -523,22 +588,29 @@ bell.onclick = async () => {
   if (await Notification.requestPermission() === 'granted') listen().catch(failed);
   else alert('Notifications are blocked for this site in your browser settings.');
 };
-$('rights').onclick = e => { const t = e.target.closest('button')?.dataset; if (t?.revoke) act('revoke', t.revoke); else if (t?.end) act('end', t.end); };
-$('guser').onchange = drawRights;
-$('give').onsubmit = e => {
-  e.preventDefault();
-  act('give', { uid: $('guser').value, id: $('gdev').value, n: Math.floor(+$('gnum').value), unit: $('gunit').value, word: $('gunit').selectedOptions[0].text });
+$('rights').onclick = e => {
+  const t = e.target.closest('button')?.dataset;
+  if (!t) return;
+  if (t.revoke) act('revoke', t.revoke);
+  else if (t.revokeall) act('revokeAll', $('guser').value);
+  else if (t.end) act('end', t.end);
+  else if (t.give) act('give', t.give);
+  else if (t.ping) ping(t.ping);
+  else if (t.rename) rename(t.rename);
 };
+$('guser').onchange = drawRights;
+$('gunit').onchange = () => { $('gnum').hidden = $('gunit').value === 'forever'; };
 setInterval(drawRights, 30000);   // keeps the time left current
 const rightsFailed = e => {
   console.warn(e);
-  rightsError = e.code === 'permission-denied' ? 'Publish the rules in admin-rights.rules (Firebase console → Firestore Database → Rules), then reload.' : e.message;
+  rightsError = e.code === 'permission-denied' ? 'Publish the rules in firestore.rules (Firebase console → Firestore Database → Rules), then reload.' : e.message;
   drawRights();
 };
 auth.onAuthStateChanged(u => {
   if (!u) { closeViewer(); $('sub').textContent = 'Signed out'; list.innerHTML = '<button class="ok wide" id="in">Sign in</button>'; $('rights').hidden = true; return; }
   $('rights').hidden = false;
-  db.collection('adminDevices').onSnapshot(s => { devices = s.docs.map(d => ({ ...d.data(), id: d.id })); drawRights(); }, rightsFailed);
+  db.collection('adminDevices').onSnapshot(s => { devices = s.docs.map(d => ({ ...d.data(), id: d.id })); draw(); }, rightsFailed);
+  db.doc('adminNames/devices').onSnapshot(s => { names = s.data()?.names || {}; draw(); }, rightsFailed);
   db.collection('adminGrants').onSnapshot(s => { grants = s.docs.map(d => ({ ...d.data(), id: d.id })); drawRights(); }, rightsFailed);
   if (window.Notification?.permission === 'granted') listen().catch(failed); else bell.hidden = !window.Notification;
   db.collection('users').onSnapshot(s => { people = Object.fromEntries(s.docs.map(d => [d.id, d.data()])); draw(); }, err => console.warn(err));
