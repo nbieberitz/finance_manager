@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="script-src-attr 'none'; object-src 'none'; base-uri 'none'">
 <meta name="theme-color" content="#0B0D0B">
 <title>Control</title>
 <link href="https://fonts.googleapis.com/css2?family=Syne:wght@600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet">
@@ -145,13 +146,25 @@ const text = html => new DOMParser().parseFromString(String(html), 'text/html').
 // The only account-level fields the app ever asks to change. Keep in step with FIELDS in index.html.
 const FIELDS = ['balances', 'lastBankCompare', 'jobEarnPercent', 'carMaintenanceIntervals', 'netCashGoal', 'bankSpots', 'dashSession'];
 const adminAsk = c => c.list.length === 1 && c.list[0].t === 'update' && c.list[0].p === 'users/' + c.uid && stable(c.list[0].d) === '{"isAdmin":true}';
-// True for anything the app never sends: someone else's data, or a protected field such as isAdmin.
+// True for anything the app never sends: a malformed edit, a path that isn't exactly one of the
+// sender's own records, or a protected field such as isAdmin.
+const OWN = ['clients', 'jobs', 'other', 'wishlist', 'pockets', 'pocketRules', 'recurring', 'odometer', 'history'];
 const odd = c => c.list.some(o => {
-  const p = String(o.p).split('/');
-  return p[0] !== 'users' || p[1] !== c.uid || (p.length === 2 && (o.t === 'delete' || Object.keys(o.d || {}).some(k => !FIELDS.includes(k.split('.')[0]))));
+  if (!['set', 'update', 'delete'].includes(o.t)) return true;
+  if (o.t !== 'delete' && !(o.d && typeof o.d === 'object' && !Array.isArray(o.d))) return true;
+  const p = o.p.split('/');
+  // No empty parts: the server reads "users/x/" as the main record "users/x".
+  if (p[0] !== 'users' || p[1] !== c.uid || p.some(x => !x || x === '.' || x === '..')) return true;
+  if (p.length === 4) return !OWN.includes(p[2]);
+  return p.length !== 2 || o.t === 'delete' || (o.t === 'set' && o.m !== true) || Object.keys(o.d).some(k => !FIELDS.includes(k.split('.')[0]));
 });
+// A broken request must show up as one to deny, not take the whole page down.
+const parseOps = json => {
+  let ops; try { ops = JSON.parse(json); } catch {}
+  return Array.isArray(ops) && ops.length && ops.every(o => o && typeof o.p === 'string') ? ops : [{ t: 'unreadable', p: '', d: null }];
+};
 const normal = c => !adminAsk(c) && !odd(c);
-const who = c => people[c.uid]?.displayName || c.name || c.uid;
+const who = c => String(people[c.uid]?.displayName || c.name || c.uid);
 const ago = t => { const m = Math.round((Date.now() - t) / 60000); return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }); };
 const isLine = o => /^users\/[^/]+\/history\/(?!_meta$)[^/]+$/.test(o.p);
 const messages = c => c.list.filter(o => isLine(o) && o.t !== 'delete' && o.d?.message).map(o => ({ id: o.p.split('/').pop(), message: text(o.d.message) }));
@@ -162,7 +175,7 @@ const val = v => esc(v === undefined ? '—' : stable(v));
 const blank = v => v == null || v === '' || stable(v) === '{}';
 const describe = o => {
   const p = o.p.split('/'), account = p.length === 2, del = o.t === 'delete';
-  if (o.p.endsWith('_meta')) return '';
+  if (/^users\/[^/]+\/history\/_meta$/.test(o.p)) return '';
   if (account && o.d && 'dashSession' in o.d) return `<p><b>DoorDash session ${o.d.dashSession?.__del ? 'ended' : 'started'}</b></p>`;
   const rows = Object.entries((del ? o.b : o.d) || {})
     .filter(([k, v]) => !(account && k === 'balances') && (del || !o.b || stable(at(o.b, k)) !== stable(v)) && !(blank(v) && blank(at(o.b, k))))
@@ -179,8 +192,8 @@ const summary = ops => {
 // ── The list ──────────────────────────────────────────────
 // ── Admin rights ──────────────────────────────────────────
 let devices = [], grants = [], rightsError = '';
-const VISIT_CAP = 12 * 3600e3;   // keep in step with index.html and the rules
-const nameOf = id => people[id]?.displayName || people[id]?.email || id;
+const VISIT_CAP = 3600e3;   // keep in step with index.html and the rules
+const nameOf = id => String(people[id]?.displayName || people[id]?.email || id);
 let names = {};   // device key → your name for it
 const keyOf = d => d.id.slice(d.uid.length + 1);
 const devName = d => d ? names[keyOf(d)] || `${d.label} (${String(d.device).slice(0, 6)})` : 'Unknown device';
@@ -214,7 +227,7 @@ function drawRights() {
     if (how) html += row(nameOf(g.uid), g.id === g.uid ? allOf(g.uid) : devName(devices.find(d => d.id === g.id)), how, remove(`data-end="${esc(g.id)}"`));
   }
   $('holders').innerHTML = html || '<p class="muted card">Nobody has admin rights.</p>';
-  fill($('guser'), Object.keys(people).map(id => [id, nameOf(id)]).sort((a, b) => a[1].localeCompare(b[1])));
+  fill($('guser'), Object.keys(people).map(id => [id, nameOf(id) + (people[id].email ? ' · ' + people[id].email : '')]).sort((a, b) => a[1].localeCompare(b[1])));
   const uid = $('guser').value;
   const grantText = id => { const g = grants.find(g => g.id === id); return g ? terms(g) : ''; };
   const btn = (text, attr, cls = '') => `<button class="${cls}" ${attr}${off}>${text}</button>`;
@@ -275,7 +288,8 @@ function card(c) {
   const deny = `<button class="deny" data-no="${key}"${off}>Deny</button>`;
   let body, actions;
   if (adminAsk(c)) {
-    body = `<p><b>Wants admin rights</b><br><span class="muted">${esc(people[c.uid]?.email || c.uid)}</span></p><br>`;
+    const self = c.uid === auth.currentUser.uid;
+    body = `<p class="${self ? '' : 'warn'}"><b>${self ? 'Your own account wants admin rights' : 'Someone else wants admin rights'}</b><br><span class="muted">${esc(people[c.uid]?.email || c.uid)}</span></p><br>`;
     actions = `<div class="row">${deny}<button class="ok" data-grant="${key}"${off}>Approve</button></div>`;
   } else if (odd(c)) {
     body = '<p class="warn"><b>The app never sends this. Deny it.</b></p><p class="muted"><small>' + c.list.slice(0, 10).map(o => esc(`${o.t} ${o.p} ${stable(o.d)}`)).join('<br>') + '</small></p><br>';
@@ -322,7 +336,7 @@ async function act(what, arg, seen) {
   let work, said, handled = [];
   if (what === 'grant') {
     const c = all.find(c => c.key === arg && adminAsk(c));
-    if (!c || !confirm(`Give ${people[c.uid]?.email || c.name} permanent admin rights?`)) return;
+    if (!c || !confirm(`Give ${c.uid === auth.currentUser.uid ? 'your own account' : 'SOMEONE ELSE (' + (people[c.uid]?.email || c.uid) + ')'} permanent admin rights?`)) return;
     // Grant it from here, then clear the request without having the server apply it.
     work = async () => { await db.doc('users/' + c.uid).update({ isAdmin: true }); await review({ ids: c.ids, approve: false }); };
     said = 'Admin rights given';
@@ -339,8 +353,8 @@ async function act(what, arg, seen) {
     const length = forever ? 'until you remove it' : `for ${n} ${n === 1 ? word.replace(/s$/, '') : word}`;
     const note = !forever && people[uid]?.isAdmin === true ? '\n\nThey are a permanent admin, so this limits nothing until that is removed.' : '';
     if (!confirm(`Give ${nameOf(uid)} admin rights on ${where} ${length}?${note}`)) return;
-    const opened = grants.find(g => g.id === id)?.openedAt;   // topping up visits keeps the current one going
-    const data = forever ? { uid, forever: true } : unit === 'visits' ? { uid, uses: n, ...(opened && { openedAt: opened }) } : { uid, until: firebase.firestore.Timestamp.fromMillis(Date.now() + n * unit) };
+    const prev = grants.find(g => g.id === id);   // topping up visits keeps the current one going
+    const data = forever ? { uid, forever: true } : unit === 'visits' ? { uid, uses: n, ...(prev?.openedAt && { openedAt: prev.openedAt, signIn: prev.signIn || 0 }) } : { uid, until: firebase.firestore.Timestamp.fromMillis(Date.now() + n * unit) };
     work = forever && id === uid ? () => db.doc('users/' + uid).update({ isAdmin: true }) : () => db.doc('adminGrants/' + id).set(data);
     said = 'Admin rights given';
   } else if (what === 'revokeAll') {
@@ -649,7 +663,7 @@ auth.onAuthStateChanged(async u => {
       const key = r.uid + ':' + (r.group || r.id);   // includes the sender, so nobody can slip into another person's card
       if (!cards.has(key)) cards.set(key, { ...r, key, ids: [], list: [] });
       cards.get(key).ids.push(r.id);
-      cards.get(key).list.push(...JSON.parse(r.ops));
+      cards.get(key).list.push(...parseOps(r.ops));
     }
     all = [...cards.values()]; ready = true; draw();
     if (first) { first = false; const c = all.find(normal); if (c) preview(c.key); }   // a fresh visit opens the oldest request
