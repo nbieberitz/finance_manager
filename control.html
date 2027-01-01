@@ -207,6 +207,7 @@ function terms(g) {   // '' once a grant is used up
   if (until) return until > Date.now() ? `${left(Math.ceil((until - Date.now()) / 60000))} left` : '';
   const recent = opened && Date.now() - opened < VISIT_CAP;
   if (!(g.uses > 0) && !recent) return '';
+  if (g.now && !(g.uses > 0)) return `this visit only, started ${ago(opened)}`;
   return `${g.uses} visit${g.uses === 1 ? '' : 's'} left` + (recent ? `, last opened ${ago(opened)}` : '');
 }
 const fill = (sel, opts) => {   // only rebuild when the choices change, so an open list stays open
@@ -289,7 +290,7 @@ function card(c) {
   let body, actions;
   if (adminAsk(c)) {
     const self = c.uid === auth.currentUser.uid;
-    body = `<p class="${self ? '' : 'warn'}"><b>${self ? 'Your own account wants admin rights' : 'Someone else wants admin rights'}</b><br><span class="muted">${esc(people[c.uid]?.email || c.uid)}</span></p><br>`;
+    body = `<p class="${self ? '' : 'warn'}"><b>${self ? 'Your own account wants admin rights' : 'Someone else wants admin rights'}</b><br><span class="muted">${esc(people[c.uid]?.email || c.uid)}</span><br><span class="muted">Ends when they close or reload, or after 1 hour.</span></p><br>`;
     actions = `<div class="row">${deny}<button class="ok" data-grant="${key}"${off}>Approve</button></div>`;
   } else if (odd(c)) {
     body = '<p class="warn"><b>The app never sends this. Deny it.</b></p><p class="muted"><small>' + c.list.slice(0, 10).map(o => esc(`${o.t} ${o.p} ${stable(o.d)}`)).join('<br>') + '</small></p><br>';
@@ -336,9 +337,16 @@ async function act(what, arg, seen) {
   let work, said, handled = [];
   if (what === 'grant') {
     const c = all.find(c => c.key === arg && adminAsk(c));
-    if (!c || !confirm(`Give ${c.uid === auth.currentUser.uid ? 'your own account' : 'SOMEONE ELSE (' + (people[c.uid]?.email || c.uid) + ')'} permanent admin rights?`)) return;
+    if (!c || !confirm(`Give ${c.uid === auth.currentUser.uid ? 'your own account' : 'SOMEONE ELSE (' + (people[c.uid]?.email || c.uid) + ')'} admin rights until they close or reload (1 hour at most)?`)) return;
     // Grant it from here, then clear the request without having the server apply it.
-    work = async () => { await db.doc('users/' + c.uid).update({ isAdmin: true }); await review({ ids: c.ids, approve: false }); };
+    work = async () => {
+      const d = devices.find(d => d.uid === c.uid && d.device === c.device);
+      if (!d) throw new Error('Their device isn’t in the list. Have them reload and ask again.');
+      const prev = grants.find(g => g.id === d.id);
+      if (!(prev?.forever || prev?.until?.toMillis() > Date.now()))
+        await db.doc('adminGrants/' + d.id).set({ uid: c.uid, uses: (prev?.uses || 0) + 1, now: true });
+      await review({ ids: c.ids, approve: false });
+    };
     said = 'Admin rights given';
   } else if (what === 'end') {
     const g = grants.find(g => g.id === arg);
