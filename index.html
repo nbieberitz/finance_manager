@@ -3125,7 +3125,7 @@ const db   = REVIEW ? REVIEW.db : firebase.firestore();
 // A grant lasts until a time, or for a number of visits (one visit = one page load).
 // Firestore rules check the same documents.
 const AdminRights = REVIEW ? { start: async () => {}, stop() {}, register: async () => {}, active: () => false } : (() => {
-  const VISIT_CAP = 12 * 3600e3, stamp = () => firebase.firestore.FieldValue.serverTimestamp();
+  const VISIT_CAP = 3600e3, stamp = () => firebase.firestore.FieldValue.serverTimestamp();
   let key = localStorage.getItem('fm-device-key');
   if (!key) localStorage.setItem('fm-device-key', key = crypto.randomUUID().replace(/-/g, ''));
   const visits = {};   // uid → the visit this page load spent
@@ -3195,7 +3195,8 @@ const AdminRights = REVIEW ? { start: async () => {}, stop() {}, register: async
     if (spend && !timed && !visits[me] && account.data()?.isAdmin !== true) {
       visits[me] = { id: spend.id, ends: Date.now() + VISIT_CAP };
       try {
-        await spend.update({ uses: firebase.firestore.FieldValue.increment(-1), openedAt: stamp() });
+        const signIn = (await user.getIdTokenResult()).claims.auth_time;
+        await spend.update({ uses: firebase.firestore.FieldValue.increment(-1), openedAt: stamp(), signIn });
         grants[spend.id] = { ...grants[spend.id], openedAt: null };
       } catch (e) { delete visits[me]; console.warn('Could not use an admin visit:', e); }
       if (mine !== run) return;
@@ -4996,16 +4997,17 @@ function ceilCents(n) { return Math.ceil(Math.round(n * 100 * 1e6) / 1e6) / 100;
 
 function normalizeBankAccounts(rawIn) {
   const raw = (rawIn && typeof rawIn === 'object') ? rawIn : {};
+  const clean = v => v.replace(/[<>"]/g, '').trim();   // an admin can set these on anyone's account
   const dflt = raw[DEFAULT_ACCT_ID] || {};
   const list = [{
     id: DEFAULT_ACCT_ID,
-    name: (typeof dflt.name === 'string' && dflt.name.trim()) || DEFAULT_ACCT_NAME,
+    name: (typeof dflt.name === 'string' && clean(dflt.name)) || DEFAULT_ACCT_NAME,
     created: 0
   }];
-  Object.keys(raw).filter(id => id !== DEFAULT_ACCT_ID).forEach(id => {
+  Object.keys(raw).filter(id => id !== DEFAULT_ACCT_ID && /^[\w-]{1,64}$/.test(id)).forEach(id => {
     const a = raw[id];
-    if (!a || typeof a.name !== 'string' || !a.name.trim()) return;
-    list.push({ id, name: a.name.trim(), created: Number(a.created) || 0 });
+    if (!a || typeof a.name !== 'string' || !clean(a.name)) return;
+    list.push({ id, name: clean(a.name), created: Number(a.created) || 0 });
   });
   const rest = list.slice(1).sort((a, b) => (a.created - b.created) || a.id.localeCompare(b.id));
   return [list[0]].concat(rest);
@@ -5625,7 +5627,7 @@ function historyEntryHTML(h) {
   const d = new Date(h.ts);
   return `<div class="history-entry" id="hrow-${h.id}">
     <div class="history-dot ${dc}"></div>
-    <div class="history-action">${h.message}</div>
+    <div class="history-action">${ajEsc(h.message)}</div>
     <div class="history-time">${d.toLocaleDateString('en-US',{month:'short',day:'numeric'})}<br>${d.toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'})}</div>
     <div class="row-actions" style="flex-shrink:0;margin-left:8px">
       ${h.type==='paid' && (h.jobId || h.bulkJobIds) ? `<button class="act-btn success" onclick="undoPaid('${h.id}')">undo</button>` : ''}
@@ -6152,7 +6154,7 @@ function editHistory(id) {
   const d = new Date(h.ts);
   row.innerHTML = `
     <div class="history-dot ${dc}"></div>
-    <div style="flex:1"><input id="hmsg-${id}" value="${h.message.replace(/"/g,'&quot;')}" style="width:100%;font-size:12px;padding:5px 8px" /></div>
+    <div style="flex:1"><input id="hmsg-${id}" value="${ajEsc(h.message)}" style="width:100%;font-size:12px;padding:5px 8px" /></div>
     <div class="history-time">${d.toLocaleDateString('en-US',{month:'short',day:'numeric'})}<br>${d.toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'})}</div>
     <div class="row-actions" style="flex-shrink:0;margin-left:8px">
       <button class="act-btn save" onclick="saveHistory('${id}')">save</button>
@@ -7138,12 +7140,25 @@ function openAddJobModal() {
 }
 function closeAddJobModal() { document.getElementById('add-job-modal').style.display = 'none'; }
 
+// The rules allow 10 code tries a day, so a code can't be guessed by script.
+async function spendJoinTry(code) {
+  const ref = db.collection('joinAttempts').doc(currentUser.uid), now = firebase.firestore.FieldValue.serverTimestamp();
+  const prev = (await ref.get()).data();
+  const tries = [{ code, count: 1, start: now, at: now }];
+  if (prev) tries.unshift({ code, count: prev.count + 1, start: prev.start, at: now });
+  for (const data of tries) {
+    try { await ref.set(data); return true; } catch (e) { if (e.code !== 'permission-denied') throw e; }
+  }
+  return false;
+}
+
 async function submitAddJobCode() {
   const code = document.getElementById('add-job-code').value.trim();
   const errEl = document.getElementById('add-job-error');
   errEl.style.display = 'none';
   if (!/^\d{6}$/.test(code)) { errEl.textContent = 'Enter the 6-digit code.'; errEl.style.display = 'block'; return; }
   try {
+    if (!(await spendJoinTry(code))) { errEl.textContent = 'Too many tries today. Try again tomorrow.'; errEl.style.display = 'block'; return; }
     const codeDoc = await db.collection('jobInviteCodes').doc(code).get();
     if (!codeDoc.exists) { errEl.textContent = "That code doesn't match any job."; errEl.style.display = 'block'; return; }
     const jobId = codeDoc.data().jobId;
@@ -10466,7 +10481,7 @@ function rpHistoryEntryHTML(h) {
   const d = new Date(h.ts);
   return `<div class="history-entry" style="cursor:default">
     <div class="history-dot ${dc}"></div>
-    <div class="history-action">${h.message}</div>
+    <div class="history-action">${ajEsc(h.message)}</div>
     <div class="history-time">${d.toLocaleDateString('en-US',{month:'short',day:'numeric'})}<br>${d.toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'})}</div>
   </div>`;
 }
@@ -11543,7 +11558,7 @@ function historyEntryStaticHTML(h) {
   const d = new Date(h.ts);
   return `<div class="history-entry" data-id="${h.id}">
     <div class="history-dot ${dc}"></div>
-    <div class="history-action">${h.message}</div>
+    <div class="history-action">${ajEsc(h.message)}</div>
     <div class="history-time">${d.toLocaleDateString('en-US',{month:'short',day:'numeric'})}<br>${d.toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'})}</div>
   </div>`;
 }
