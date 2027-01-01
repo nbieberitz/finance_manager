@@ -3124,7 +3124,7 @@ const db   = REVIEW ? REVIEW.db : firebase.firestore();
 // adminGrants/<uid> covers the whole account, adminGrants/<uid>_<key> this browser only.
 // A grant lasts until a time, or for a number of visits (one visit = one page load).
 // Firestore rules check the same documents.
-const AdminRights = REVIEW ? { start: async () => {}, stop() {}, register: async () => {}, active: () => false } : (() => {
+const AdminRights = REVIEW ? { start: async () => {}, stop() {}, register: async () => {}, active: () => false, leave() {} } : (() => {
   const VISIT_CAP = 3600e3, stamp = () => firebase.firestore.FieldValue.serverTimestamp();
   let key = localStorage.getItem('fm-device-key');
   if (!key) localStorage.setItem('fm-device-key', key = crypto.randomUUID().replace(/-/g, ''));
@@ -3143,6 +3143,22 @@ const AdminRights = REVIEW ? { start: async () => {}, stop() {}, register: async
     return Object.values(grants).some(live)
       || !!(v && Date.now() < v.ends && grants[v.id] && 'openedAt' in grants[v.id]);
   };
+  async function useVisit(ref, user) {   // spends one visit on this page load
+    visits[user.uid] = { id: ref.id, ends: Date.now() + VISIT_CAP };
+    if (grants[ref.id]?.now) sessionStorage.setItem('fm-asked-visit', ref.id);
+    try {
+      const signIn = (await user.getIdTokenResult()).claims.auth_time;
+      await ref.update({ uses: firebase.firestore.FieldValue.increment(-1), openedAt: stamp(), signIn });
+      grants[ref.id] = { ...grants[ref.id], openedAt: null };
+    } catch (e) { delete visits[user.uid]; console.warn('Could not use an admin visit:', e); }
+  }
+  function leave() {   // closing or reloading ends a requested visit
+    const v = visits[uid];
+    if (!v || !grants[v.id]?.now) return;
+    delete visits[uid];
+    db.collection('adminGrants').doc(v.id).delete().catch(() => {});
+    changed();
+  }
   function changed() {
     clearTimeout(timer);
     applyAdmin();
@@ -3177,7 +3193,7 @@ const AdminRights = REVIEW ? { start: async () => {}, stop() {}, register: async
     setTimeout(() => el.remove(), 5000);
   }
   const detach = () => { run++; stops.forEach(s => s()); stops = []; clearTimeout(timer); };
-  const stop = () => { detach(); grants = {}; uid = null; };
+  const stop = () => { detach(); if (grants[visits[uid]?.id]?.now) delete visits[uid]; grants = {}; uid = null; };
   async function start(user) {
     detach();
     const mine = run, me = user.uid;
@@ -3186,6 +3202,9 @@ const AdminRights = REVIEW ? { start: async () => {}, stop() {}, register: async
     listenForPings(me);
     await register(user);
     const refs = [me + '_' + key, me].map(id => db.collection('adminGrants').doc(id));   // this device's grant is used first
+    // This tab had a requested visit and was reloaded: remove it if closing didn't.
+    const asked = sessionStorage.getItem('fm-asked-visit');
+    if (asked && !visits[me]) { sessionStorage.removeItem('fm-asked-visit'); await db.collection('adminGrants').doc(asked).delete().catch(() => {}); }
     const [account, ...snaps] = await Promise.all([db.collection('users').doc(me), ...refs].map(r => r.get({ source: 'server' })));
     if (mine !== run) return;
     grants = {};
@@ -3193,18 +3212,19 @@ const AdminRights = REVIEW ? { start: async () => {}, stop() {}, register: async
     const spend = refs.find(r => grants[r.id]?.uses > 0);
     const timed = Object.values(grants).some(live);
     if (spend && !timed && !visits[me] && account.data()?.isAdmin !== true) {
-      visits[me] = { id: spend.id, ends: Date.now() + VISIT_CAP };
-      try {
-        const signIn = (await user.getIdTokenResult()).claims.auth_time;
-        await spend.update({ uses: firebase.firestore.FieldValue.increment(-1), openedAt: stamp(), signIn });
-        grants[spend.id] = { ...grants[spend.id], openedAt: null };
-      } catch (e) { delete visits[me]; console.warn('Could not use an admin visit:', e); }
+      await useVisit(spend, user);
       if (mine !== run) return;
     }
     changed();
-    for (const r of refs) stops.push(r.onSnapshot(s => { if (s.exists) grants[r.id] = s.data(); else delete grants[r.id]; changed(); }, e => console.warn(e)));
+    for (const r of refs) stops.push(r.onSnapshot(s => {
+      if (s.exists) grants[r.id] = s.data(); else delete grants[r.id];
+      const g = grants[r.id], v = visits[me];
+      // An approved "request admin" starts right away on the open page.
+      if (g?.now && g.uses > 0 && !(v && Date.now() < v.ends) && !permAdmin && !Object.values(grants).some(live)) useVisit(r, user).then(changed);
+      changed();
+    }, e => console.warn(e)));
   }
-  return { start, stop, register, active };
+  return { start, stop, register, active, leave };
 })();
 
 // Admin = permanent (isAdmin on the user doc) or a live grant.
@@ -3680,7 +3700,8 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden' && currentUser && !testMode && hasUnsavedChanges()) runSave();
 });
 window.addEventListener('pagehide', () => {
-  if (currentUser && !testMode && hasUnsavedChanges()) runSave();
+  const save = currentUser && !testMode && hasUnsavedChanges() ? runSave() : null;
+  Promise.resolve(save).finally(() => AdminRights.leave());   // save first, then give up requested admin
 });
 
 // One pass over everything pending. Throws on any failure WITHOUT forgetting
