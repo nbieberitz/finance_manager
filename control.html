@@ -290,7 +290,7 @@ function card(c) {
   let body, actions;
   if (adminAsk(c)) {
     const self = c.uid === auth.currentUser.uid;
-    body = `<p class="${self ? '' : 'warn'}"><b>${self ? 'Your own account wants admin rights' : 'Someone else wants admin rights'}</b><br><span class="muted">${esc(people[c.uid]?.email || c.uid)}</span><br><span class="muted">Ends when they close or reload, or after 1 hour.</span></p><br>`;
+    body = `<p class="${self ? '' : 'warn'}"><b>${self ? 'Your own account wants admin rights' : 'Someone else wants admin rights'}</b><br><span class="muted">${esc(people[c.uid]?.email || c.uid)}</span><br><span class="muted">Only works while they’re still on that page. Ends when they close or reload, or after 1 hour.</span></p><br>`;
     actions = `<div class="row">${deny}<button class="ok" data-grant="${key}"${off}>Approve</button></div>`;
   } else if (odd(c)) {
     body = '<p class="warn"><b>The app never sends this. Deny it.</b></p><p class="muted"><small>' + c.list.slice(0, 10).map(o => esc(`${o.t} ${o.p} ${stable(o.d)}`)).join('<br>') + '</small></p><br>';
@@ -340,12 +340,15 @@ async function act(what, arg, seen) {
     if (!c || !confirm(`Give ${c.uid === auth.currentUser.uid ? 'your own account' : 'SOMEONE ELSE (' + (people[c.uid]?.email || c.uid) + ')'} admin rights until they close or reload (1 hour at most)?`)) return;
     // Grant it from here, then clear the request without having the server apply it.
     work = async () => {
+      const same = all.filter(x => adminAsk(x) && x.uid === c.uid && x.device === c.device).sort((a, b) => a.made - b.made);
+      const page = same.at(-1).list[0].page, ids = same.flatMap(x => x.ids);   // newest request wins
       const d = devices.find(d => d.uid === c.uid && d.device === c.device);
       if (!d) throw new Error('Their device isn’t in the list. Have them reload and ask again.');
       const prev = grants.find(g => g.id === d.id);
-      if (!(prev?.forever || prev?.until?.toMillis() > Date.now()))
-        await db.doc('adminGrants/' + d.id).set({ uid: c.uid, uses: (prev?.uses || 0) + 1, now: true });
-      await review({ ids: c.ids, approve: false });
+      const covered = prev?.forever || prev?.until?.toMillis() > Date.now();
+      const taken = covered || (!!page && await offer(d.id, c.uid, page, prev));
+      await review({ ids, approve: false });
+      if (!taken) throw new Error('They’ve left the page that asked, so no admin was given. They can ask again.');
     };
     said = 'Admin rights given';
   } else if (what === 'end') {
@@ -595,6 +598,23 @@ $('back').onclick = () => history.state?.preview ? history.back() : closeViewer(
 addEventListener('popstate', closeViewer);
 
 let toastTimer;
+// Offers one visit to the page that asked. If that page doesn't take it within 10 seconds, it's withdrawn.
+async function offer(id, uid, page, prev) {
+  const ref = db.doc('adminGrants/' + id);
+  const kept = prev && !(prev.now && !prev.openedAt) ? prev.uses || 0 : 0;   // visits you gave by hand
+  await ref.set({ uid, uses: kept + 1, now: true, page });
+  toast('Waiting for their page…');
+  let stop, timer;
+  const taken = await new Promise(done => {
+    timer = setTimeout(() => done(false), 10000);
+    stop = ref.onSnapshot(s => { if (s.data()?.openedAt) done(true); }, () => done(false));
+  });
+  clearTimeout(timer); stop();
+  if (!taken) {
+    if (kept) { const { id: _, ...old } = prev; await ref.set(old); } else await ref.delete();
+  }
+  return taken;
+}
 function toast(t) { const el = $('toast'); el.textContent = t; el.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => { el.hidden = true; }, 2200); }
 
 // ── Notifications and sign-in ─────────────────────────────
