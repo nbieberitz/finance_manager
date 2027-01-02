@@ -2978,6 +2978,7 @@ const auth = REVIEW ? REVIEW.auth : firebase.auth();
 
 // ── Approvals: edits are saved as requests; the control app applies them ──
 // Admins are exempt: with isAdmin on their own user doc, their edits save straight to Firestore.
+const PAGE_ID = crypto.randomUUID();   // new on every load; an admin request only counts for the page that asked
 const Approvals = REVIEW ? { hold: work => work(), requestAdmin() {}, adminPending: () => false } : (() => {
   const fs = firebase.firestore, me = () => auth.currentUser?.uid;
   const FIELDS = ['balances','lastBankCompare','jobEarnPercent','carMaintenanceIntervals','netCashGoal','bankSpots','dashSession'];
@@ -3001,11 +3002,11 @@ const Approvals = REVIEW ? { hold: work => work(), requestAdmin() {}, adminPendi
   // An admin request travels like an edit but is never previewed here: only the control app can grant it.
   const adminOp = o => !!o.d && 'isAdmin' in o.d;
   const pending = () => [...saved, ...outbox.filter(r => !saved.some(s => s.id === r.id))].flatMap(r => r.ops).concat(queue).filter(o => !adminOp(o));
-  const adminPending = () => [...saved, ...outbox].some(r => r.ops.some(adminOp));
+  const adminPending = () => [...saved, ...outbox].some(r => r.ops.some(o => adminOp(o) && o.page === PAGE_ID));
   function requestAdmin() {   // its own request, so it never gets bundled with ordinary edits
     if (!me() || adminPending()) return;
     const ref = db.collection('changes').doc();
-    outbox.push({ id: ref.id, ref, group: null, made: Date.now(), ops: [{ t: 'update', p: 'users/' + me(), d: { isAdmin: true } }] });
+    outbox.push({ id: ref.id, ref, group: null, made: Date.now(), ops: [{ t: 'update', p: 'users/' + me(), d: { isAdmin: true }, page: PAGE_ID }] });
     schedule(0);
   }
   const view = (ref, snap) => {
@@ -3132,6 +3133,8 @@ const AdminRights = REVIEW ? { start: async () => {}, stop() {}, register: async
   let uid = null, grants = {}, stops = [], timer, run = 0;
   const ms = t => t?.toMillis?.() || 0;
   const live = g => g.forever === true || ms(g.until) > Date.now();
+  // A visit that came from a request can only be started by the page that asked.
+  const usable = g => g?.uses > 0 && (!g.now || !!g.openedAt || g.page === PAGE_ID);
   const label = () => {
     const u = navigator.userAgent;
     const os = /iPhone/.test(u) ? 'iPhone' : /iPad/.test(u) ? 'iPad' : /Android/.test(u) ? 'Android' : /Windows/.test(u) ? 'Windows' : /CrOS/.test(u) ? 'Chromebook' : /Mac/.test(u) ? 'Mac' : 'Linux';
@@ -3209,7 +3212,7 @@ const AdminRights = REVIEW ? { start: async () => {}, stop() {}, register: async
     if (mine !== run) return;
     grants = {};
     snaps.forEach((s, i) => { if (s.exists) grants[refs[i].id] = s.data(); });
-    const spend = refs.find(r => grants[r.id]?.uses > 0);
+    const spend = refs.find(r => usable(grants[r.id]));
     const timed = Object.values(grants).some(live);
     if (spend && !timed && !visits[me] && account.data()?.isAdmin !== true) {
       await useVisit(spend, user);
@@ -3219,8 +3222,8 @@ const AdminRights = REVIEW ? { start: async () => {}, stop() {}, register: async
     for (const r of refs) stops.push(r.onSnapshot(s => {
       if (s.exists) grants[r.id] = s.data(); else delete grants[r.id];
       const g = grants[r.id], v = visits[me];
-      // An approved "request admin" starts right away on the open page.
-      if (g?.now && g.uses > 0 && !(v && Date.now() < v.ends) && !permAdmin && !Object.values(grants).some(live)) useVisit(r, user).then(changed);
+      // An approved "request admin" starts right away on the page that asked.
+      if (g?.now && !g.openedAt && g.page === PAGE_ID && g.uses > 0 && !(v && Date.now() < v.ends) && !permAdmin && !Object.values(grants).some(live)) useVisit(r, user).then(changed);
       changed();
     }, e => console.warn(e)));
   }
